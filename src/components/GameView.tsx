@@ -2,7 +2,6 @@ import {
   Check,
   ChevronDown,
   CircleCheck,
-  Flag,
   WifiOff,
   CircleX,
   Fingerprint,
@@ -38,8 +37,10 @@ import type { CheckStatus, Game, VerifyReport } from "../lib/types";
 import { ActivityPanel } from "./ActivityPanel";
 import { FadeImage } from "./GameArt";
 import { LocalStatus } from "./LocalStatus";
+import { ModsPanel } from "./ModsPanel";
 import { SavesPanel } from "./SavesPanel";
 import { SteamPanels } from "./SteamPanels";
+import { ProgressiveBlur } from "./ui/ProgressiveBlur";
 import { Button } from "./ui/Button";
 import { Menu } from "./ui/Menu";
 import { Progress, Spinner } from "./ui/Spinner";
@@ -56,10 +57,20 @@ export function GameView(props: { game: Game }) {
       <div class="game-body">
         <StatsPanel game={game()} />
         <ActivityPanel game={game()} />
+        {/* Mods are a choice per game, in Properties > General. A launcher's game shows them
+            above its Steam panels; the user's own games, below their game files. */}
+        <Show when={isStoreGame(game()) && game().modsEnabled}>
+          <ModsPanel game={game()} />
+        </Show>
         <SteamPanels game={game()} />
         {/* A launcher's game keeps its files and saves to the launcher. */}
         <Show when={!isStoreGame(game())}>
           <FilesPanel game={game()} />
+        </Show>
+        <Show when={!isStoreGame(game()) && game().modsEnabled}>
+          <ModsPanel game={game()} />
+        </Show>
+        <Show when={!isStoreGame(game())}>
           <SavesPanel game={game()} />
           <LaunchPanel game={game()} />
         </Show>
@@ -76,8 +87,15 @@ function Hero(props: { game: Game; now: number }) {
     <section class="hero" aria-label={g().name}>
       <div class="hero-art" style={{ background: generatedArt(g().name, 1.35) }}>
         <FadeImage src={fileUrl(g().artwork.banner ?? g().artwork.cover)} class="hero-image" />
+        <FadeImage src={fileUrl(g().artwork.banner ?? g().artwork.cover)} class="hero-image-mirror" />
+        <ProgressiveBlur
+          class="hero-blur"
+          position="bottom"
+          backgroundColor="var(--sx-hero-blend)"
+          height="calc(0.62 * (100% - var(--hero-bleed)) + var(--hero-bleed))"
+          blurAmount="10px"
+        />
       </div>
-      <div class="hero-scrim" />
       <div class="hero-content">
         <Show
           when={g().artwork.logo}
@@ -94,12 +112,6 @@ function Hero(props: { game: Game; now: number }) {
         </Show>
 
         <div class="hero-meta">
-          <Show when={g().completed}>
-            <span class="chip" data-tone="pass">
-              <Flag />
-              Finished
-            </span>
-          </Show>
           <Show when={g().offline}>
             <span class="chip">
               <WifiOff />
