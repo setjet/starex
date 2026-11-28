@@ -55,7 +55,6 @@ export interface Game {
   lastScan: ScanSummary | null;
   tags: string[];
   hidden: boolean;
-  completed: boolean;
   history: PlaySession[];
   profiles: LaunchProfile[];
   activeProfile: string | null;
@@ -64,6 +63,8 @@ export interface Game {
   source: StoreRef | null;
   runAsAdmin: boolean;
   preLaunch: string;
+  /** The user turned mods on for this game, which shows its Mods panel. */
+  modsEnabled: boolean;
 }
 
 export type Store = "steam" | "epic" | "gog" | "xbox";
@@ -182,7 +183,6 @@ export interface GamePatch {
   backupSaves?: boolean;
   tags?: string[];
   hidden?: boolean;
-  completed?: boolean;
   profiles?: LaunchProfile[];
   activeProfile?: string | null;
   showOnDiscord?: boolean;
@@ -315,9 +315,79 @@ export interface VerifyReport {
   bytesChecked: number;
   missing: number;
   modified: number;
+  /** Files that mods changed on purpose, left out of `modified`. */
+  modded: number;
   durationMs: number;
   cancelled: boolean;
   at: number;
+}
+
+/** This version of Starex is blocked by the version policy and must update. */
+export interface VersionBlock {
+  message: string;
+  /** A newer version is ready to install. */
+  updateReady: boolean;
+}
+
+/** What a mod is, as far as where its files go. */
+export type ModKind = "bepinex" | "pak" | "asi" | "loader" | "files";
+
+/** Another mod that shares files with this one. */
+export interface ModOverlap {
+  modId: string;
+  name: string;
+  files: number;
+}
+
+/** Something that will likely stop a mod from working. */
+export interface ModWarning {
+  kind: "missingLoader" | "wrongBuild" | "gameUpdated";
+  message: string;
+}
+
+/** How the game went the last time it ran with a mod on. */
+export interface LaunchResult {
+  at: number;
+  outcome: "worked" | "crashed" | "failedToLoad";
+  /** The mod loader's own words, for a mod that failed to load. */
+  detail: string | null;
+}
+
+/** A mod that was just turned on when the game crashed. */
+export interface ModSuspect {
+  id: string;
+  name: string;
+}
+
+/** How a test run of a game's mods went. */
+export interface ModTest {
+  worked: boolean;
+  seconds: number;
+  mods: ModEntry[];
+}
+
+/** A mod in a game's list, with what it does to the game right now. */
+export interface ModEntry {
+  id: string;
+  name: string;
+  kind: ModKind;
+  enabled: boolean;
+  addedAt: number;
+  /** Where its files go, relative to the game folder ("" is the game folder itself). */
+  target: string;
+  files: number;
+  bytes: number;
+  scan: ScanSummary | null;
+  /** Mods that are on and lose shared files to this one. */
+  overrides: ModOverlap[];
+  /** Mods that are on and win shared files from this one. */
+  overriddenBy: ModOverlap[];
+  /** Game files this mod replaces while it is on. */
+  replaces: number;
+  /** What will likely stop it from working, most serious first. */
+  warnings: ModWarning[];
+  /** How the game went the last time it ran with this mod on. */
+  lastLaunch: LaunchResult | null;
 }
 
 export interface BaselineInfo {
@@ -351,4 +421,6 @@ export type SessionEvent =
       exitCode: number | null;
       exitHint: string | null;
       game: Game | null;
+      /** A short test run of the game's mods, not real play. */
+      test: boolean;
     };
