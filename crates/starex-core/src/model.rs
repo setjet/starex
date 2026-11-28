@@ -49,9 +49,6 @@ pub struct Game {
     /// Left out of the library unless the Hidden filter is on.
     #[serde(default)]
     pub hidden: bool,
-    /// The user has finished the game.
-    #[serde(default)]
-    pub completed: bool,
     /// Past play sessions, oldest first, at most [`MAX_HISTORY`].
     #[serde(default)]
     pub history: Vec<PlaySession>,
@@ -79,6 +76,9 @@ pub struct Game {
     /// A command run before the game starts, e.g. a mod manager or a script. Empty runs nothing.
     #[serde(default)]
     pub pre_launch: String,
+    /// The user turned mods on for this game (Properties > General), which shows its Mods panel.
+    #[serde(default)]
+    pub mods_enabled: bool,
 }
 
 /// Play time a launcher keeps for one of its games. Each value is `None` when the launcher does
@@ -271,7 +271,6 @@ pub struct GamePatch {
     pub backup_saves: Option<bool>,
     pub tags: Option<Vec<String>>,
     pub hidden: Option<bool>,
-    pub completed: Option<bool>,
     pub profiles: Option<Vec<LaunchProfile>>,
     /// `Some(None)` returns to the game's own launch settings.
     #[serde(default, with = "double_option")]
