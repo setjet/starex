@@ -39,7 +39,13 @@ to see how it works:
   right program to start and tells games apart from other apps.
 - **Steam and Epic Games.** Import the games those launchers installed, with the artwork they keep
   on your computer, or let Starex add new ones each time it opens. Starex starts them through their
-  launcher and never changes their files or saves. Steam games show Steam's play time.
+  launcher and leaves their files and saves alone unless you turn on mods for them. Steam games
+  show Steam's play time.
+- **Mods.** Turn on mods for any game, then add them from a `.zip`, a `.7z` or a folder. Starex
+  scans them with your antivirus, puts their files where the game loads them (BepInEx plugins,
+  Unreal `.pak` mods, ASI scripts, mod loaders or game files), warns when a mod loader is missing,
+  the game has updated or it uses anti-cheat, and notices when a newly added mod crashes the game.
+  Turning a mod off restores the game's original files.
 - **Fast file checks.** Catches missing or changed files in seconds, with full BLAKE3 hashing
   when you want it.
 - **Virus scanning.** Your own antivirus checks a game's code before it is added.
@@ -55,7 +61,8 @@ to see how it works:
 - **Fits your desktop.** Shortcuts, `starex://` launch links, Discord status, tray icon, global
   shortcut and one-switch offline mode.
 - **Cross-platform.** Windows, macOS and Linux (Windows games run through Wine), with signed
-  updates that download in the background and install when you restart.
+  updates that download in the background and install when you restart. If a version ever has a
+  serious problem, Starex asks you to update before you play.
 
 ## What it can and can't launch
 
@@ -125,7 +132,7 @@ bun run lint
 
 | Part | Where | What |
 | --- | --- | --- |
-| Core | [`crates/starex-core`](crates/starex-core) | Library, folder inspection, program detection, Steam and Epic Games libraries, manifests, verification, virus scanning, saves, launch. Plain Rust, no UI. |
+| Core | [`crates/starex-core`](crates/starex-core) | Library, folder inspection, program detection, Steam and Epic Games libraries, manifests, verification, virus scanning, saves, mods, launch. Plain Rust, no UI. |
 | App | [`src-tauri`](src-tauri) | [Tauri 2](https://tauri.app) shell: commands, play sessions, save backups, artwork, Steam data, Discord status, updates. |
 | Interface | [`src`](src) | [SolidJS](https://www.solidjs.com) and plain CSS on one set of design tokens. |
 
