@@ -12,20 +12,19 @@
   display: flex;
   align-items: flex-end;
   height: clamp(380px, 58vh, 620px);
-  overflow: hidden;
+  /* The art runs on below the hero, behind the first cards, so it can finish fading there. */
+  --hero-bleed: 200px;
+  overflow-x: clip;
   isolation: isolate;
 }
 
 .hero-art {
   position: absolute;
   z-index: -2;
-  inset: 0;
-  /* The art dissolves into the page on every side instead of ending at a hard edge: a fade to
-     the bottom, softened sides, and the two masks combined. */
-  mask-image:
-    linear-gradient(180deg, #000 0%, #000 50%, rgba(0, 0, 0, 0.55) 78%, transparent 100%),
-    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
-  mask-composite: intersect;
+  inset: 0 0 calc(var(--hero-bleed) * -1);
+  /* Fades out over the bleed, so no edge shows in any appearance (with a backdrop, the blur
+     adds no colour wash). */
+  mask-image: linear-gradient(180deg, #000 calc(100% - var(--hero-bleed)), transparent);
   animation: hero-art-in 900ms var(--sx-ease-panel) both;
 }
 
@@ -38,7 +37,7 @@
 
 .hero-image {
   width: 100%;
-  height: 100%;
+  height: calc(100% - var(--hero-bleed));
   object-fit: cover;
   object-position: center 30%;
   transform: scale(1.04);
@@ -51,25 +50,32 @@
   transform: scale(1);
 }
 
-.hero-scrim {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: var(--sx-scrim-hero), var(--sx-scrim-side);
-  pointer-events: none;
+/* The art blurs and washes into the page towards the bottom (ProgressiveBlur). With a backdrop
+   the page card is frosted glass, so the wash stays clear and only the blur remains. */
+.hero {
+  --sx-hero-blend: var(--sx-bg-canvas);
 }
 
-/* A soft noise layer keeps large gradients from banding. */
-.hero-scrim::after {
-  content: "";
+.app[data-backdrop] .hero {
+  --sx-hero-blend: transparent;
+}
+
+/* Below the banner, a mirrored copy carries the art on seamlessly into the bleed, where the
+   blur and the fade take it out. */
+.hero-image-mirror {
   position: absolute;
-  inset: 0;
-  opacity: 0.06;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  mix-blend-mode: overlay;
+  top: calc(100% - var(--hero-bleed));
+  left: 0;
+  width: 100%;
+  height: calc(100% - var(--hero-bleed));
+  object-fit: cover;
+  object-position: center 30%;
+  transform: scaleY(-1);
 }
 
 .hero-content {
+  /* White on the art in every theme (the dark palette applies here, see tokens.css). */
+  color: var(--sx-text-primary);
   display: grid;
   justify-items: start;
   gap: var(--sx-space-4);
@@ -260,6 +266,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--sx-space-5);
+  /* Sits above the hero art that runs on behind it. */
+  position: relative;
   padding: var(--sx-space-2) var(--sx-space-10) 0;
   animation: page-enter var(--sx-duration-hero) var(--sx-ease-panel) 140ms both;
 }
@@ -554,6 +562,214 @@
 .baseline-detail {
   color: var(--sx-text-muted);
   font-size: var(--sx-text-sm);
+}
+
+/* Mods */
+
+.panel.panel-mods {
+  grid-column: 1 / -1;
+}
+
+.mods-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--sx-space-1-5);
+}
+
+.mods-add-chevron {
+  width: 14px;
+  height: 14px;
+  margin: 0 -4px 0 2px;
+  vertical-align: -2px;
+  opacity: 0.55;
+}
+
+/* No mods yet: one quiet invitation that opens the file picker. */
+.mods-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--sx-space-1);
+  border-radius: var(--sx-radius-lg);
+  background: var(--sx-bg-sunken);
+  padding: var(--sx-space-8) var(--sx-space-6);
+  text-align: center;
+  box-shadow: inset 0 0 0 1px var(--sx-border);
+  transition:
+    background-color var(--sx-duration-normal) var(--sx-ease-out),
+    box-shadow var(--sx-duration-normal) var(--sx-ease-out);
+}
+
+.mods-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: var(--sx-space-2);
+  border-radius: var(--sx-radius-md);
+  background: var(--sx-bg-control-hover);
+  color: var(--sx-text-secondary);
+  transition: transform var(--sx-duration-slow) var(--sx-ease-spring);
+}
+
+.mods-empty-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mods-empty-title {
+  font-weight: var(--sx-weight-medium);
+}
+
+.mods-empty-detail {
+  max-width: 460px;
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-sm);
+  line-height: 19px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mods-empty:not(:disabled):hover {
+    background: var(--sx-bg-control);
+    box-shadow: inset 0 0 0 1px var(--sx-border-strong);
+  }
+
+  .mods-empty:not(:disabled):hover .mods-empty-icon {
+    transform: translateY(-2px);
+  }
+}
+
+.mods-empty:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The game has anti-cheat: one calm line above the mods. */
+.mods-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sx-space-2-5);
+  border-radius: var(--sx-radius-lg);
+  background: var(--sx-warning-soft);
+  padding: var(--sx-space-3) var(--sx-space-4);
+  color: var(--sx-text-secondary);
+  font-size: var(--sx-text-sm);
+  line-height: 19px;
+}
+
+.mods-alert svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--sx-warning);
+}
+
+/* The list, in load order: a later mod wins the files it shares with earlier ones. */
+.mod-list {
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--sx-radius-lg);
+  background: var(--sx-bg-sunken);
+}
+
+.mod {
+  display: flex;
+  align-items: center;
+  gap: var(--sx-space-3);
+  padding: var(--sx-space-3) var(--sx-space-2) var(--sx-space-3) var(--sx-space-3);
+  animation: page-enter var(--sx-duration-slow) var(--sx-ease-panel) both;
+}
+
+.mod + .mod {
+  border-top: 1px solid var(--sx-border);
+}
+
+.mod-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--sx-radius-md);
+  background: var(--sx-bg-control-hover);
+  color: var(--sx-text-secondary);
+  transition: opacity var(--sx-duration-normal) var(--sx-ease-out);
+}
+
+.mod-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mod-copy {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mod-name {
+  overflow: hidden;
+  font-weight: var(--sx-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--sx-duration-normal) var(--sx-ease-out);
+}
+
+.mod-meta,
+.mod-note {
+  overflow: hidden;
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mod-note[data-tone="info"] {
+  color: var(--sx-text-secondary);
+}
+
+.mod-note[data-tone="warn"] {
+  color: var(--sx-warning);
+}
+
+.mod[data-off] .mod-name {
+  color: var(--sx-text-muted);
+}
+
+.mod[data-off] .mod-icon {
+  opacity: 0.45;
+}
+
+.mod .switch {
+  margin-left: var(--sx-space-2);
+}
+
+.mod-more {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--sx-radius-md);
+  color: var(--sx-text-muted);
+  transition:
+    background-color var(--sx-duration-fast) ease,
+    color var(--sx-duration-fast) ease;
+}
+
+.mod-more svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mod-more:hover,
+  .mod-more[aria-expanded="true"] {
+    background: var(--sx-hover);
+    color: var(--sx-text-primary);
+  }
 }
 
 /* Stats */
