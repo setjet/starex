@@ -1,8 +1,13 @@
 //! Release notes for the changelog, read from Starex's GitHub releases.
 
+use std::fs;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 const API: &str = "https://api.github.com/repos/setjet/starex/releases?per_page=30";
+/// The last list GitHub sent, in the data folder, shown when GitHub can't be reached.
+const KEPT: &str = "changelog.json";
 
 #[derive(Deserialize)]
 struct GithubRelease {
@@ -18,7 +23,7 @@ struct GithubRelease {
 }
 
 /// One published version, newest first.
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     version: String,
@@ -31,7 +36,25 @@ pub struct Release {
 }
 
 /// Every published release of Starex, newest first. An empty list when there are none yet.
-pub async fn fetch(http: &reqwest::Client) -> Result<Vec<Release>, String> {
+/// Each good answer is kept in `data_dir`; when GitHub can't be reached or is limiting
+/// requests, the kept list is shown instead of an error.
+pub async fn fetch(http: &reqwest::Client, data_dir: &Path) -> Result<Vec<Release>, String> {
+    let kept = data_dir.join(KEPT);
+    match fetch_fresh(http).await {
+        Ok(releases) => {
+            if let Ok(json) = serde_json::to_vec(&releases) {
+                let _ = fs::write(&kept, json);
+            }
+            Ok(releases)
+        }
+        Err(error) => fs::read(&kept)
+            .ok()
+            .and_then(|raw| serde_json::from_slice(&raw).ok())
+            .ok_or(error),
+    }
+}
+
+async fn fetch_fresh(http: &reqwest::Client) -> Result<Vec<Release>, String> {
     let response = http
         .get(API)
         .header("Accept", "application/vnd.github+json")
@@ -66,4 +89,40 @@ pub async fn fetch(http: &reqwest::Client) -> Result<Vec<Release>, String> {
             prerelease: r.prerelease,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A client whose every request fails, as if offline.
+    fn offline() -> reqwest::Client {
+        reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap())
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn shows_the_kept_changelog_when_github_cannot_be_reached() {
+        let dir = std::env::temp_dir().join(format!("starex-changelog-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let kept = vec![Release {
+            version: "0.3.0".into(),
+            name: "Starex v0.3.0".into(),
+            notes: "### Features\n* mods".into(),
+            url: "https://github.com/setjet/starex/releases/tag/v0.3.0".into(),
+            published_at: Some("2026-11-28T23:20:00Z".into()),
+            prerelease: false,
+        }];
+        fs::write(dir.join(KEPT), serde_json::to_vec(&kept).unwrap()).unwrap();
+
+        let shown = tauri::async_runtime::block_on(fetch(&offline(), &dir)).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].version, "0.3.0");
+
+        fs::remove_file(dir.join(KEPT)).unwrap();
+        assert!(tauri::async_runtime::block_on(fetch(&offline(), &dir)).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
