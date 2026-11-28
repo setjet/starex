@@ -7,6 +7,7 @@ import { dialog, lastPlayedOf, launch, playtimeOf, select, selectedId, setBigPic
 import { FadeImage, GameCover } from "./GameArt";
 import { Play, Square } from "./icons";
 import { StarMark } from "./StarMark";
+import { ProgressiveBlur } from "./ui/ProgressiveBlur";
 import { Spinner } from "./ui/Spinner";
 
 /** Standard gamepad buttons (the layout every browser maps controllers to). */
@@ -178,11 +179,30 @@ export function BigPicture() {
         <Show when={current()} keyed>
           {(g) => (
             <div class="bp-backdrop" style={{ background: generatedArt(g.name, 1.35) }}>
-              <FadeImage src={fileUrl(g.artwork.banner ?? g.artwork.cover)} class="bp-art" />
+              <Show
+                when={g.artwork.banner}
+                fallback={<FadeImage src={fileUrl(g.artwork.cover)} class="bp-art" />}
+              >
+                <div class="bp-art-strip">
+                  <FadeImage src={fileUrl(g.artwork.banner)} class="bp-art-banner" />
+                  <FadeImage src={fileUrl(g.artwork.banner)} class="bp-art-banner bp-art-mirror" />
+                </div>
+              </Show>
             </div>
           )}
         </Show>
-        <div class="bp-scrim" />
+        <ProgressiveBlur
+          position="top"
+          backgroundColor="color-mix(in srgb, var(--sx-bg-frame) 45%, transparent)"
+          height="160px"
+          blurAmount="6px"
+        />
+        <ProgressiveBlur
+          position="bottom"
+          backgroundColor="var(--sx-bg-frame)"
+          height="90%"
+          blurAmount="16px"
+        />
       </div>
 
       <header class="bp-top">
