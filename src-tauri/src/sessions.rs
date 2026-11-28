@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 use starex_core::launch;
 use starex_core::model::Game;
+use starex_core::mods::{self, GameLayout, SessionEnd};
 use starex_core::now_secs;
 use starex_core::saves::{self, BackupReason};
 use starex_core::settings::LaunchBehavior;
@@ -26,6 +27,15 @@ use crate::state::{AppState, Session};
 
 pub const SESSION_EVENT: &str = "starex://session";
 pub const GAME_EVENT: &str = "starex://game-updated";
+/// The game crashed right after mods were turned on: the UI offers to turn them off.
+pub const MODS_CRASH_EVENT: &str = "starex://mods-crash";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModsCrash {
+    game_id: String,
+    suspects: Vec<mods::Suspect>,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", tag = "state")]
@@ -41,11 +51,26 @@ pub enum SessionEvent {
         /// A plain explanation when the exit code points at a known problem.
         exit_hint: Option<String>,
         game: Option<Box<Game>>,
+        /// A short test run of the game's mods, not real play.
+        test: bool,
     },
 }
 
 pub fn launch(app: &AppHandle, id: &str) -> Result<u64, String> {
+    start(app, id, false)
+}
+
+/// Starts the game for a short test of its mods. A test run adds no play time and no save backup,
+/// and it counts as a crash when the game closes before the test ends.
+pub fn launch_test(app: &AppHandle, id: &str) -> Result<u64, String> {
+    start(app, id, true)
+}
+
+fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
     let state = app.state::<AppState>();
+    if state.block().is_some() {
+        return Err("This version of Starex can no longer be used. Update Starex to keep playing.".into());
+    }
     if state.sessions().contains_key(id) {
         return Err("This game is already running.".into());
     }
@@ -66,6 +91,7 @@ pub fn launch(app: &AppHandle, id: &str) -> Result<u64, String> {
         let report = verify::verify(
             &game,
             &state.paths.baseline(id),
+            &starex_core::mods::deployed_paths(&state.paths.mods(id)),
             VerifyMode::Quick,
             &AtomicBool::new(false),
             &|_| {},
@@ -150,7 +176,7 @@ pub fn launch(app: &AppHandle, id: &str) -> Result<u64, String> {
     let app = app.clone();
     thread::Builder::new()
         .name(format!("session-{id}"))
-        .spawn(move || follow(app, game, child, started_at, stop))
+        .spawn(move || follow(app, game, child, started_at, stop, test))
         .map_err(|e| e.to_string())?;
     Ok(started_at)
 }
@@ -297,7 +323,7 @@ impl Started {
     }
 }
 
-fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop: Arc<AtomicBool>) {
+fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop: Arc<AtomicBool>, test: bool) {
     let root = path_key(&game.install_dir);
     let program_name = game
         .executable
@@ -393,8 +419,11 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
     } else {
         started_at
     };
-    // A launcher that never started the game leaves no session to record.
-    let updated = if from_launcher && first_seen.is_none() {
+    // A launcher that never started the game leaves no session to record, and a test run of the
+    // game's mods is not play.
+    let updated = if test {
+        state.library().get(&game.id).ok().cloned()
+    } else if from_launcher && first_seen.is_none() {
         if !stop.load(Ordering::Relaxed) {
             exit_hint_override = Some(
                 "Its launcher did not start it within 3 minutes. Open the launcher to see whether it is updating or needs attention."
@@ -427,6 +456,7 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
         latest = found;
     }
     if own
+        && !test
         && latest.backup_saves
         && let Some(dir) = &latest.save_dir
     {
@@ -440,6 +470,39 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
         }
     }
 
+    // How the game's mods did. A test that ran its course worked; one the game ended early did not.
+    let mut suspects = Vec::new();
+    // Every game can have mods, a launcher's game too. A launcher that never started the game
+    // says nothing about them.
+    if !(from_launcher && first_seen.is_none()) {
+        let seconds = ended_at.saturating_sub(started_at);
+        let stopped = stop.load(Ordering::Relaxed);
+        let layout = GameLayout {
+            root: &game.install_dir,
+            executable: &game.executable,
+        };
+        let crashed = if test {
+            !stopped
+        } else {
+            mods::looks_like_crash(
+                seconds,
+                exit_code,
+                exit_hint(exit_code).is_some(),
+                mods::crash_report_since(&layout, started_at),
+                stopped,
+            )
+        };
+        let end = if crashed {
+            SessionEnd::Crashed
+        } else {
+            SessionEnd::Worked
+        };
+        match mods::record_launch(&state.paths.mods(&game.id), &layout, started_at, end) {
+            Ok(found) => suspects = found,
+            Err(e) => log::warn!("could not record how {}'s mods did: {e}", game.name),
+        }
+    }
+
     let _ = app.emit(
         SESSION_EVENT,
         SessionEvent::Exited {
@@ -448,8 +511,19 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
             exit_code,
             exit_hint: exit_hint_override.or_else(|| exit_hint(exit_code)),
             game: updated.map(Box::new),
+            test,
         },
     );
+    // A test reports its own result; after real play, offer to turn the suspects off.
+    if !test && !suspects.is_empty() {
+        let _ = app.emit(
+            MODS_CRASH_EVENT,
+            ModsCrash {
+                game_id: game.id.clone(),
+                suspects,
+            },
+        );
+    }
 
     crate::system::refresh_tray(&app);
 
@@ -606,6 +680,7 @@ mod tests {
             exit_code: Some(1),
             exit_hint: None,
             game: None,
+            test: false,
         })
         .unwrap();
         assert_eq!(json["state"], "exited");
