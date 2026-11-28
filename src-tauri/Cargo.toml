@@ -30,6 +30,9 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 png = "0.18"
 # HTTPS goes through the operating system (schannel on Windows): no bundled crypto library.
 reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls", "system-proxy"] }
+# Checks the signature of the version policy with the updater's own key (already in the build).
+minisign-verify = "0.3"
+base64 = "0.22"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
@@ -48,4 +51,3 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
-base64 = "0.22"
