@@ -610,9 +610,6 @@ function About() {
       </dl>
 
       <div class="about-actions">
-        <Button icon={<ArrowUpRight />} onClick={() => void api.openLink(store.repository)}>
-          Source code
-        </Button>
         <Button icon={<Bug />} onClick={() => void api.openLink(`${store.repository}/issues/new/choose`)}>
           Report an issue
         </Button>
