@@ -4,7 +4,9 @@ import { Portal } from "solid-js/web";
 import { IconButton } from "./Button";
 
 interface Props {
-  title: string;
+  /** Plain text, or text with a highlighted part (then pass `label` for screen readers). */
+  title: JSX.Element;
+  label?: string;
   description?: JSX.Element;
   onClose: () => void;
   children: JSX.Element;
@@ -16,12 +18,18 @@ interface Props {
   bare?: boolean;
 }
 
+/** The open dialogs, oldest first. A warning can open over another dialog (anti-cheat over
+    Properties); Escape belongs to the one on top. */
+const openDialogs: symbol[] = [];
+
 const focusable = 'button:not([disabled]), input:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])';
 
 /** A modal task. Focus moves into it, stays inside it, and returns to the trigger on close. */
 export function Dialog(props: Props) {
   let panel!: HTMLDivElement;
   const previous = document.activeElement as HTMLElement | null;
+  const me = Symbol("dialog");
+  openDialogs.push(me);
 
   const close = () => {
     if (!props.busy) props.onClose();
@@ -29,7 +37,7 @@ export function Dialog(props: Props) {
 
   // Escape closes from anywhere: focus can sit outside the panel after a native file dialog.
   const onEscape = (e: KeyboardEvent) => {
-    if (e.key === "Escape" && !e.defaultPrevented) {
+    if (e.key === "Escape" && !e.defaultPrevented && openDialogs[openDialogs.length - 1] === me) {
       e.preventDefault();
       close();
     }
@@ -59,7 +67,10 @@ export function Dialog(props: Props) {
   });
   onCleanup(() => previous?.focus?.());
   createEffect(() => document.body.toggleAttribute("data-dialog-open", true));
-  onCleanup(() => document.body.toggleAttribute("data-dialog-open", false));
+  onCleanup(() => {
+    openDialogs.splice(openDialogs.indexOf(me), 1);
+    document.body.toggleAttribute("data-dialog-open", openDialogs.length > 0);
+  });
 
   return (
     <Portal>
@@ -69,7 +80,7 @@ export function Dialog(props: Props) {
           class={`dialog dialog-${props.size ?? "md"} ${props.class ?? ""}`}
           role="dialog"
           aria-modal="true"
-          aria-label={props.title}
+          aria-label={props.label ?? (typeof props.title === "string" ? props.title : undefined)}
           tabIndex={-1}
           onKeyDown={onKey}
         >
