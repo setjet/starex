@@ -1,10 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { Plus, Sparkles, Trash2, X } from "./icons";
-import { createResource, createSignal, For, Match, Show, Switch as SolidSwitch } from "solid-js";
+import { createResource, createSignal, For, Index, Match, Show, Switch as SolidSwitch } from "solid-js";
 import { api, fileUrl } from "../lib/api";
 import { count, timeAgo } from "../lib/format";
 import { generatedArt } from "../lib/art";
-import { fetchArtwork, patchGame, type PropertiesTab, setArtwork, setDialog, store } from "../lib/store";
+import { fetchArtwork, patchGame, type PropertiesTab, setArtwork, setDialog, setGameMods, store } from "../lib/store";
 import type { ArtworkKind, EnvVar, Game, LaunchProfile, SaveLocation } from "../lib/types";
 import { FadeImage } from "./GameArt";
 import { Button, IconButton } from "./ui/Button";
@@ -26,10 +26,28 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
     props.game.source && (props.tab === "launch" || props.tab === "saves") ? "general" : (props.tab ?? "general"),
   );
   const [name, setName] = createSignal(props.game.name);
-  const [favorite, setFavorite] = createSignal(props.game.favorite);
-  const [completed, setCompleted] = createSignal(props.game.completed);
-  const [hidden, setHidden] = createSignal(props.game.hidden);
   const [showOnDiscord, setShowOnDiscord] = createSignal(props.game.showOnDiscord);
+  const [modsOn, setModsOn] = createSignal(props.game.modsEnabled);
+  /** The anti-cheat a launcher's game uses, while its warning is open. */
+  const [antiCheatWarning, setAntiCheatWarning] = createSignal<string | null>(null);
+  const [checkingMods, setCheckingMods] = createSignal(false);
+  /** The user ticked that they understand the ban risk, which unlocks Continue. */
+  const [riskAccepted, setRiskAccepted] = createSignal(false);
+
+  // Turning mods on for a launcher's game with anti-cheat asks first: mods can get the account banned.
+  const changeMods = async (on: boolean) => {
+    if (!on || !props.game.source) {
+      setModsOn(on);
+      return;
+    }
+    setCheckingMods(true);
+    const antiCheat = await api.modAntiCheat(props.game.id).catch(() => null);
+    setCheckingMods(false);
+    if (antiCheat) {
+      setRiskAccepted(false);
+      setAntiCheatWarning(antiCheat);
+    } else setModsOn(true);
+  };
   const [profiles, setProfiles] = createSignal<LaunchProfile[]>(props.game.profiles.map((p) => ({ ...p, env: [...p.env] })));
   const [executable, setExecutable] = createSignal(props.game.executable);
   const [args, setArgs] = createSignal(props.game.launchArgs);
@@ -53,9 +71,6 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
     setSaving(true);
     const saved = await patchGame(props.game.id, {
       name: name(),
-      favorite: favorite(),
-      completed: completed(),
-      hidden: hidden(),
       showOnDiscord: showOnDiscord(),
       profiles: profiles(),
       executable: executable(),
@@ -67,8 +82,9 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
       saveDir: saveDir(),
       backupSaves: backupSaves(),
     });
+    const modsSaved = !saved || modsOn() === props.game.modsEnabled || (await setGameMods(props.game.id, modsOn()));
     setSaving(false);
-    if (saved) close();
+    if (saved && modsSaved) close();
   };
 
   const pickExe = async () => {
@@ -112,7 +128,7 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
       title="Properties"
       description={props.game.name}
       onClose={close}
-      busy={saving()}
+      busy={saving() || !!antiCheatWarning()}
       size="lg"
       footer={
         <>
@@ -146,6 +162,45 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
         </For>
       </div>
 
+      <Show when={antiCheatWarning()}>
+        {(name) => (
+          <Dialog
+            title={
+              <>
+                {props.game.name} uses <span class="anti-cheat-name">{name()}</span>
+              </>
+            }
+            label={`${props.game.name} uses ${name()}`}
+            description={`${name()} can tell when a game's files have changed. Using mods in this game can get your account banned permanently.`}
+            onClose={() => setAntiCheatWarning(null)}
+            size="sm"
+            footer={
+              <>
+                <div class="dialog-footer-spacer" />
+                <Button variant="secondary" data-autofocus onClick={() => setAntiCheatWarning(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={!riskAccepted()}
+                  onClick={() => {
+                    setAntiCheatWarning(null);
+                    setModsOn(true);
+                  }}
+                >
+                  Continue
+                </Button>
+              </>
+            }
+          >
+            <label class="risk-confirm">
+              <input type="checkbox" checked={riskAccepted()} onChange={(e) => setRiskAccepted(e.currentTarget.checked)} />
+              <span>I understand that using mods in this game can get my account permanently banned, and I accept this risk.</span>
+            </label>
+          </Dialog>
+        )}
+      </Show>
+
       <form id="properties-form" class="form" onSubmit={save}>
         <SolidSwitch>
           <Match when={tab() === "general"}>
@@ -155,29 +210,27 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
             </label>
             <div class="setting-card">
               <Switch
-                label="Favorite"
-                description="Favorites stay at the top of your library."
-                checked={favorite()}
-                onChange={setFavorite}
-              />
-              <Switch
-                label="Finished"
-                description="You have completed the game."
-                checked={completed()}
-                onChange={setCompleted}
-              />
-              <Switch
-                label="Hide from library"
-                description="It appears only when Show hidden games is on, in the sidebar's sort menu."
-                checked={hidden()}
-                onChange={setHidden}
-              />
-              <Switch
                 label="Show on Discord"
                 description="Your Discord profile shows this game while you play it."
                 checked={showOnDiscord()}
                 disabled={!store.settings.discordPresence}
                 onChange={setShowOnDiscord}
+              />
+              {/* A launcher's game is started by its launcher, so this is for the user's own games. */}
+              <Show when={store.hostOs === "windows" && !props.game.source}>
+                <Switch
+                  label="Run as administrator"
+                  description="Windows asks for permission each time the game starts."
+                  checked={runAsAdmin()}
+                  onChange={setRunAsAdmin}
+                />
+              </Show>
+              <Switch
+                label="Mods"
+                description="Add and manage mods for this game. Turning this off restores the original game files. Unstable mods can cause crashes to your game."
+                checked={modsOn()}
+                disabled={checkingMods()}
+                onChange={(on) => void changeMods(on)}
               />
             </div>
           </Match>
@@ -232,16 +285,6 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
                 minutes, and does not start the game if it fails.
               </span>
             </label>
-            <Show when={store.hostOs === "windows"}>
-              <div class="setting-card">
-                <Switch
-                  label="Run as administrator"
-                  description="Windows asks for permission each time the game starts."
-                  checked={runAsAdmin()}
-                  onChange={setRunAsAdmin}
-                />
-              </div>
-            </Show>
             <div class="field">
               <div class="field-label-row">
                 <span class="field-label">Environment variables</span>
@@ -251,29 +294,30 @@ export function PropertiesDialog(props: { game: Game; tab?: Tab }) {
               </div>
               <Show when={env().length > 0} fallback={<span class="field-description">None. Some games and mods read settings from these.</span>}>
                 <div class="env-list">
-                  <For each={env()}>
+                  {/* By position, so a row (and the box being typed in) stays put while its text changes. */}
+                  <Index each={env()}>
                     {(v, i) => (
                       <div class="input-row">
                         <input
                           class="input mono env-key"
                           placeholder="NAME"
-                          value={v.key}
+                          value={v().key}
                           spellcheck={false}
-                          onInput={(e) => setEnv(env().map((x, j) => (j === i() ? { ...x, key: e.currentTarget.value } : x)))}
+                          onInput={(e) => setEnv(env().map((x, j) => (j === i ? { ...x, key: e.currentTarget.value } : x)))}
                         />
                         <input
                           class="input mono"
                           placeholder="value"
-                          value={v.value}
+                          value={v().value}
                           spellcheck={false}
-                          onInput={(e) => setEnv(env().map((x, j) => (j === i() ? { ...x, value: e.currentTarget.value } : x)))}
+                          onInput={(e) => setEnv(env().map((x, j) => (j === i ? { ...x, value: e.currentTarget.value } : x)))}
                         />
-                        <IconButton label="Remove variable" variant="secondary" onClick={() => setEnv(env().filter((_, j) => j !== i()))}>
+                        <IconButton label="Remove variable" variant="secondary" onClick={() => setEnv(env().filter((_, j) => j !== i))}>
                           <X />
                         </IconButton>
                       </div>
                     )}
-                  </For>
+                  </Index>
                 </div>
               </Show>
             </div>
