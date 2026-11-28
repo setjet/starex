@@ -83,7 +83,6 @@ impl Library {
             last_scan: None,
             tags: Vec::new(),
             hidden: false,
-            completed: false,
             history: Vec::new(),
             profiles: Vec::new(),
             active_profile: None,
@@ -93,6 +92,7 @@ impl Library {
             store_playtime: None,
             run_as_admin: false,
             pre_launch: String::new(),
+            mods_enabled: false,
         };
         self.games.push(game.clone());
         self.save()?;
@@ -148,9 +148,6 @@ impl Library {
             }
             if let Some(hidden) = patch.hidden {
                 game.hidden = hidden;
-            }
-            if let Some(completed) = patch.completed {
-                game.completed = completed;
             }
             if let Some(profiles) = patch.profiles {
                 game.profiles = profiles
@@ -299,7 +296,6 @@ mod tests {
                 GamePatch {
                     tags: Some(vec!["Ported".into(), " ported ".into(), "".into(), "Co-op".into()]),
                     hidden: Some(true),
-                    completed: Some(true),
                     profiles: Some(vec![dx11]),
                     active_profile: Some(Some("dx11".into())),
                     ..Default::default()
@@ -307,7 +303,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(updated.tags, ["Ported", "Co-op"]);
-        assert!(updated.hidden && updated.completed);
+        assert!(updated.hidden);
         assert_eq!(updated.profiles[0].name, "DX11");
         assert_eq!(updated.active_profile.as_deref(), Some("dx11"));
 
