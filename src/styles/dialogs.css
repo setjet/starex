@@ -345,6 +345,97 @@ body[data-dialog-open] .content {
   accent-color: var(--sx-action);
 }
 
+/* Update required (the version policy): above everything, and it cannot be closed. */
+.update-required-overlay {
+  z-index: calc(var(--sx-layer-toast) + 10);
+}
+
+.update-required {
+  display: grid;
+  justify-items: center;
+  gap: var(--sx-space-2);
+  padding: var(--sx-space-8) var(--sx-space-6) var(--sx-space-6);
+  text-align: center;
+}
+
+.update-required-mark {
+  margin-bottom: var(--sx-space-2);
+}
+
+.update-required-title {
+  font-size: var(--sx-text-xl);
+  font-weight: var(--sx-weight-semibold);
+  letter-spacing: var(--sx-tracking-tight);
+}
+
+.update-required-message {
+  max-width: 340px;
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-sm);
+  line-height: 20px;
+}
+
+.update-required-progress {
+  display: grid;
+  gap: var(--sx-space-2);
+  width: 100%;
+  margin-top: var(--sx-space-3);
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-required-note {
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-xs);
+}
+
+.update-required-note[data-tone="error"] {
+  color: var(--sx-danger-text);
+}
+
+.update-required-actions {
+  width: 100%;
+  margin-top: var(--sx-space-4);
+}
+
+/* The one way forward, in the Play button's blue. */
+.update-required-actions .btn-primary {
+  background: var(--sx-play);
+  color: var(--sx-play-text);
+  box-shadow: var(--sx-shadow-play);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .update-required-actions .btn-primary:not(:disabled):hover {
+    background: var(--sx-play-hover);
+  }
+}
+
+/* The anti-cheat warning: the anti-cheat's name stands out in the title. */
+.anti-cheat-name {
+  color: var(--sx-danger-text);
+}
+
+/* The anti-cheat warning: Continue unlocks once the risk is acknowledged. */
+.risk-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sx-space-2-5);
+  color: var(--sx-text-secondary);
+  font-size: var(--sx-text-sm);
+  line-height: 19px;
+  cursor: pointer;
+}
+
+.risk-confirm input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: var(--sx-action);
+}
+
 .art-found-kinds {
   display: flex;
   gap: var(--sx-space-1);
