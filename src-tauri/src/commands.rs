@@ -10,6 +10,7 @@ use starex_core::antivirus::{self, ScanReport, ScanStatus, ScanSummary};
 use starex_core::inspect::{self, FolderInspection};
 use starex_core::manifest::{self, Manifest, Progress};
 use starex_core::model::{Artwork, ArtworkKind, Game, GamePatch, NewGame, Store, StoreRef};
+use starex_core::mods::{self, GameLayout, ModEntry};
 use starex_core::runtimes::{self, Runtime};
 use starex_core::saves::{self, BackupReason, SaveBackup, SaveLocation};
 use starex_core::settings::Settings;
@@ -494,7 +495,14 @@ pub fn remove_game(app: AppHandle, id: String) -> CmdResult<()> {
     if state.sessions().contains_key(&id) {
         return Err("Close the game before removing it from your library.".into());
     }
-    let source = state.library().get(&id).ok().and_then(|g| g.source.clone());
+    let game = state.library().get(&id).ok().cloned();
+    let source = game.as_ref().and_then(|g| g.source.clone());
+    // Mods come out first, so the game folder is left exactly as it was before them.
+    if let Some(game) = &game
+        && let Err(e) = mods::remove_all(&state.paths.mods(&id), &game.install_dir)
+    {
+        log::warn!("could not take {}'s mods out: {e}", game.name);
+    }
     state.library().remove(&id).map_err(err)?;
     if let Some(source) = source {
         remember_removal(&state, stores::store_key(&source));
@@ -609,10 +617,12 @@ pub async fn verify_game(app: AppHandle, id: String, mode: VerifyMode) -> CmdRes
     let state = app.state::<AppState>();
     let game = state.library().get(&id).map_err(err)?.clone();
     let baseline = state.paths.baseline(&id);
+    let mods_dir = state.paths.mods(&id);
     let cancel = begin_task(&state, &id)?;
 
     let emitter = app.clone();
     let report = tauri::async_runtime::spawn_blocking(move || {
+        let mod_files = mods::deployed_paths(&mods_dir);
         let sink = |progress: Progress| {
             let _ = emitter.emit(
                 TASK_EVENT,
@@ -624,7 +634,7 @@ pub async fn verify_game(app: AppHandle, id: String, mode: VerifyMode) -> CmdRes
                 },
             );
         };
-        verify::verify(&game, &baseline, mode, &cancel, &sink)
+        verify::verify(&game, &baseline, &mod_files, mode, &cancel, &sink)
     })
     .await;
     end_task(&app, &id, "verify");
@@ -1039,6 +1049,314 @@ pub fn open_data_dir(app: AppHandle) -> CmdResult<()> {
     app.opener()
         .open_path(root.to_string_lossy(), None::<&str>)
         .map_err(err)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mods
+
+/// A game whose mods can change now: one that is not running (its files would be in use).
+fn modding_game(state: &AppState, id: &str) -> CmdResult<Game> {
+    let game = state.library().get(id).map_err(err)?.clone();
+    if state.sessions().contains_key(id) {
+        return Err("Close the game before changing its mods.".into());
+    }
+    Ok(game)
+}
+
+/// Runs one change to a game's mods on a blocking thread, one change per game at a time, and
+/// returns the game's mods afterwards. The task is registered as `mods:<game id>`, so
+/// `cancel_task` can stop a mod being added.
+async fn mod_change<F>(app: &AppHandle, id: &str, change: F) -> CmdResult<Vec<ModEntry>>
+where
+    F: FnOnce(&Game, &std::path::Path, &AtomicBool) -> CmdResult<()> + Send + 'static,
+{
+    let state = app.state::<AppState>();
+    let game = modding_game(&state, id)?;
+    let mods_dir = state.paths.mods(id);
+    let key = format!("mods:{id}");
+    let cancel = {
+        let mut tasks = state.tasks();
+        if tasks.contains_key(&key) {
+            return Err("Starex is still changing this game's mods.".into());
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        tasks.insert(key.clone(), flag.clone());
+        flag
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        change(&game, &mods_dir, &cancel)?;
+        mods::overview(&mods_dir, &layout(&game)).map_err(err)
+    })
+    .await;
+    state.tasks().remove(&key);
+    result.map_err(err)?
+}
+
+fn layout(game: &Game) -> GameLayout<'_> {
+    GameLayout {
+        root: &game.install_dir,
+        executable: &game.executable,
+    }
+}
+
+/// The game's mods in load order, with what each does to the game and what would stop it working.
+#[tauri::command]
+pub async fn list_mods(app: AppHandle, id: String) -> CmdResult<Vec<ModEntry>> {
+    let state = app.state::<AppState>();
+    let game = state.library().get(&id).map_err(err)?.clone();
+    let mods_dir = state.paths.mods(&id);
+    tauri::async_runtime::spawn_blocking(move || mods::overview(&mods_dir, &layout(&game)))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+
+/// Turns mods on or off for a game. Off takes every mod out of the game folder, so the game is as
+/// it was without them; the list of mods stays for when they are turned on again.
+#[tauri::command]
+pub async fn set_mods_enabled(app: AppHandle, id: String, enabled: bool) -> CmdResult<Game> {
+    let state = app.state::<AppState>();
+    let game = state.library().get(&id).map_err(err)?.clone();
+    if !enabled {
+        if state.sessions().contains_key(&id) {
+            return Err("Close the game before turning its mods off.".into());
+        }
+        let (mods_dir, root) = (state.paths.mods(&id), game.install_dir.clone());
+        tauri::async_runtime::spawn_blocking(move || mods::disable_all(&mods_dir, &root))
+            .await
+            .map_err(err)?
+            .map_err(err)?;
+    }
+    let updated = state.library().update(&id, |g| g.mods_enabled = enabled).map_err(err)?;
+    let _ = app.emit(GAME_EVENT, &updated);
+    Ok(updated)
+}
+
+/// The anti-cheat the game uses, if any, for a warning above its mods.
+#[tauri::command]
+pub async fn mod_anti_cheat(app: AppHandle, id: String) -> CmdResult<Option<&'static str>> {
+    let state = app.state::<AppState>();
+    let game = state.library().get(&id).map_err(err)?.clone();
+    let steam_app = game
+        .source
+        .as_ref()
+        .filter(|s| s.store == Store::Steam)
+        .and_then(|_| stores::steam_app_id(&game));
+    let found = tauri::async_runtime::spawn_blocking(move || mods::anti_cheat(&layout(&game)))
+        .await
+        .map_err(err)?;
+    if found.is_some() {
+        return Ok(found);
+    }
+    // Valve Anti-Cheat leaves no files: ask the Steam store about a Steam game, once per run.
+    let Some(app_id) = steam_app else { return Ok(None) };
+    let known = state.vac().get(&app_id).copied();
+    let vac = match known {
+        Some(vac) => Some(vac),
+        None => {
+            let answer = steam::uses_vac(&state.http, app_id).await;
+            if let Some(vac) = answer {
+                state.vac().insert(app_id, vac);
+            }
+            answer
+        }
+    };
+    Ok((vac == Some(true)).then_some("Valve Anti-Cheat"))
+}
+
+/// Records that a mod still works after a game update, which clears its warning.
+#[tauri::command]
+pub async fn confirm_mod(app: AppHandle, id: String, mod_id: String) -> CmdResult<Vec<ModEntry>> {
+    mod_change(&app, &id, move |game, mods_dir, _| {
+        mods::confirm(mods_dir, &mod_id, &game.executable).map_err(err)
+    })
+    .await
+}
+
+/// Brings a mod in from a .zip, a .7z or a folder: unpacks it, works out where its files go in
+/// the game, scans it with the antivirus and turns it on.
+#[tauri::command]
+pub async fn add_mod(app: AppHandle, id: String, path: PathBuf) -> CmdResult<Vec<ModEntry>> {
+    let task = format!("mods:{id}");
+    mod_change(&app, &id, move |game, mods_dir, cancel| {
+        if !game.mods_enabled {
+            return Err("Turn on mods for this game first, in Properties > General.".into());
+        }
+        if !path.exists() {
+            return Err("That file or folder no longer exists.".into());
+        }
+        let name = mods::display_name(&path);
+        if mods::list(mods_dir)
+            .map_err(err)?
+            .iter()
+            .any(|m| m.name.eq_ignore_ascii_case(&name))
+        {
+            return Err(format!(
+                "{name} is already in the list. Remove it first to add it again."
+            ));
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let incoming = mods_dir.join(format!(".incoming-{stamp}"));
+        let staged = (|| {
+            mods::unpack(&path, &incoming, cancel).map_err(err)?;
+            let layout = GameLayout {
+                root: &game.install_dir,
+                executable: &game.executable,
+            };
+            let placement = mods::place(&incoming, &layout, &name).map_err(err)?;
+            mods::stage(mods_dir, &placement, &name).map_err(err)
+        })();
+        let _ = std::fs::remove_dir_all(&incoming);
+        let mut new = staged?;
+
+        let report = antivirus::scan(&task, &mods::staged_files(mods_dir, &new.id), cancel, &|_| {});
+        log::info!("virus scan of mod {}: {:?}", new.name, report.status);
+        match report.status {
+            ScanStatus::Threats => {
+                mods::discard(mods_dir, &new.id);
+                let n = report.threats.len();
+                return Err(format!(
+                    "Your antivirus flagged {n} file{} in this mod, so Starex did not add it.",
+                    if n == 1 { "" } else { "s" }
+                ));
+            }
+            ScanStatus::Cancelled => {
+                mods::discard(mods_dir, &new.id);
+                return Err("Adding the mod was cancelled.".into());
+            }
+            ScanStatus::Clean | ScanStatus::Unavailable => {}
+        }
+        new.scan = Some(report.summary());
+        new.game_stamp = mods::stamp(&game.executable);
+        let mod_id = new.id.clone();
+        mods::add(mods_dir, new).map_err(err)?;
+        mods::set_enabled(mods_dir, &game.install_dir, &mod_id, true)
+            .map_err(|e| format!("The mod was added, but Starex could not turn it on: {e}"))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_mod_enabled(app: AppHandle, id: String, mod_id: String, enabled: bool) -> CmdResult<Vec<ModEntry>> {
+    mod_change(&app, &id, move |game, mods_dir, _| {
+        mods::set_enabled(mods_dir, &game.install_dir, &mod_id, enabled).map_err(err)
+    })
+    .await
+}
+
+/// Moves a mod one place earlier (`step` -1) or later (1) in the load order.
+#[tauri::command]
+pub async fn move_mod(app: AppHandle, id: String, mod_id: String, step: i32) -> CmdResult<Vec<ModEntry>> {
+    mod_change(&app, &id, move |game, mods_dir, _| {
+        mods::reorder(mods_dir, &game.install_dir, &mod_id, step.signum()).map_err(err)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn remove_mod(app: AppHandle, id: String, mod_id: String) -> CmdResult<Vec<ModEntry>> {
+    mod_change(&app, &id, move |game, mods_dir, _| {
+        mods::remove(mods_dir, &game.install_dir, &mod_id).map_err(err)
+    })
+    .await
+}
+
+/// How long a test run keeps the game open before closing it.
+const MOD_TEST_SECS: u64 = 20;
+
+/// How a test run of a game's mods went.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModTest {
+    /// The game stayed open for the whole test.
+    worked: bool,
+    seconds: u64,
+    mods: Vec<ModEntry>,
+}
+
+/// Starts the game with its mods, keeps it open for a few seconds and closes it again. The game
+/// closing by itself before then counts as a crash, and the mods just turned on are marked.
+#[tauri::command]
+pub async fn test_mods(app: AppHandle, id: String) -> CmdResult<ModTest> {
+    let state = app.state::<AppState>();
+    let game = modding_game(&state, &id)?;
+    let key = format!("mods:{id}");
+    {
+        let mut tasks = state.tasks();
+        if tasks.contains_key(&key) {
+            return Err("Starex is still changing this game's mods.".into());
+        }
+        tasks.insert(key.clone(), Arc::new(AtomicBool::new(false)));
+    }
+    let (runner, game_id) = (app.clone(), id.clone());
+    let outcome = tauri::async_runtime::spawn_blocking(move || run_mod_test(&runner, &game_id)).await;
+    state.tasks().remove(&key);
+    let (worked, seconds) = outcome.map_err(err)??;
+    let mods_dir = state.paths.mods(&id);
+    let mods = tauri::async_runtime::spawn_blocking(move || mods::overview(&mods_dir, &layout(&game)))
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+    Ok(ModTest { worked, seconds, mods })
+}
+
+fn run_mod_test(app: &AppHandle, id: &str) -> CmdResult<(bool, u64)> {
+    use std::time::{Duration, Instant};
+    sessions::launch_test(app, id)?;
+    let running = || app.state::<AppState>().sessions().contains_key(id);
+    let begun = Instant::now();
+    while running() && begun.elapsed() < Duration::from_secs(MOD_TEST_SECS) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let seconds = begun.elapsed().as_secs();
+    let closed_early = !running();
+    if !closed_early {
+        let _ = sessions::stop(app, id);
+        // The session records the result once the game has closed.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+    Ok((!closed_early, seconds))
+}
+
+/// Opens the folder in the game where a mod's files go.
+#[tauri::command]
+pub fn reveal_mod(app: AppHandle, id: String, mod_id: String) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    let game = state.library().get(&id).map_err(err)?.clone();
+    let list = mods::list(&state.paths.mods(&id)).map_err(err)?;
+    let target = list
+        .iter()
+        .find(|m| m.id == mod_id)
+        .map(|m| game.install_dir.join(&m.target))
+        .filter(|p| p.is_dir())
+        .unwrap_or(game.install_dir);
+    app.opener()
+        .open_path(target.to_string_lossy(), None::<&str>)
+        .map_err(err)
+}
+
+/// Whether this version is blocked by the version policy, as last checked.
+#[tauri::command]
+pub fn version_policy(state: State<'_, AppState>) -> Option<crate::policy::Block> {
+    state.block().clone()
+}
+
+/// Checks the version policy again now (the popup's Try again).
+#[tauri::command]
+pub async fn check_version_policy(app: AppHandle) -> Option<crate::policy::Block> {
+    crate::policy::refresh(&app).await
+}
+
+/// Installs the update the version policy requires, then restarts Starex.
+#[tauri::command]
+pub async fn install_required_update(app: AppHandle) -> CmdResult<()> {
+    crate::policy::install(&app).await
 }
 
 /// Opens one of the few web pages the UI links to.
