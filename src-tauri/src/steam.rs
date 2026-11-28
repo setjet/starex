@@ -47,6 +47,41 @@ struct RawNews {
 }
 
 /// The latest news posts for a Steam app.
+/// Whether a Steam game uses Valve Anti-Cheat, from its public store page details (the "Valve
+/// Anti-Cheat enabled" feature). VAC leaves nothing in the game's folder, so this is the only way
+/// to know. `None` when the store cannot say.
+pub async fn uses_vac(http: &reqwest::Client, app_id: u32) -> Option<bool> {
+    let response: Value = http
+        .get("https://store.steampowered.com/api/appdetails")
+        .query(&[("appids", app_id.to_string()), ("filters", "categories".into())])
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let details = response.get(app_id.to_string())?;
+    if details.get("success").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    Some(vac_in(details))
+}
+
+/// Category 8 on the Steam store is "Valve Anti-Cheat enabled".
+fn vac_in(details: &Value) -> bool {
+    details
+        .pointer("/data/categories")
+        .and_then(Value::as_array)
+        .is_some_and(|categories| {
+            categories
+                .iter()
+                .any(|c| c.get("id").and_then(Value::as_u64) == Some(8))
+        })
+}
+
 pub async fn news(http: &reqwest::Client, app_id: u32) -> Result<Vec<NewsItem>, String> {
     let response: NewsResponse = http
         .get(format!("{API}/ISteamNews/GetNewsForApp/v2/"))
@@ -329,6 +364,15 @@ fn plain_text(contents: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_valve_anti_cheat_from_store_details() {
+        let vac: Value = serde_json::json!({"success": true, "data": {"categories": [{"id": 1}, {"id": 8, "description": "Valve Anti-Cheat enabled"}]}});
+        let none: Value = serde_json::json!({"success": true, "data": {"categories": [{"id": 2}]}});
+        assert!(vac_in(&vac));
+        assert!(!vac_in(&none));
+        assert!(!vac_in(&serde_json::json!({"success": true, "data": {}})));
+    }
 
     #[test]
     fn reads_play_time_from_the_owned_games_answer() {
