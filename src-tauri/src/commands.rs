@@ -781,7 +781,7 @@ pub fn set_backdrop_image(state: State<'_, AppState>, source: PathBuf) -> CmdRes
 /// Starex's release notes from GitHub, newest first, for the changelog.
 #[tauri::command]
 pub async fn fetch_changelog(state: State<'_, AppState>) -> CmdResult<Vec<releases::Release>> {
-    releases::fetch(&state.http).await
+    releases::fetch(&state.http, &state.paths.root).await
 }
 
 /// Blocks or allows the game's internet access with Windows Firewall.
