@@ -24,6 +24,10 @@ import type {
   SteamAccount,
   NewsItem,
   Achievements,
+  ModEntry,
+  ModSuspect,
+  ModTest,
+  VersionBlock,
 } from "./types";
 
 /** Typed wrappers over the Rust commands in `src-tauri/src/commands.rs`. */
@@ -74,6 +78,20 @@ export const api = {
   steamNews: (id: string) => invoke<NewsItem[]>("steam_news", { id }),
   steamAchievements: (id: string) => invoke<Achievements>("steam_achievements", { id }),
   openSteamNews: (id: string, gid: string) => invoke<void>("open_steam_news", { id, gid }),
+  listMods: (id: string) => invoke<ModEntry[]>("list_mods", { id }),
+  addMod: (id: string, path: string) => invoke<ModEntry[]>("add_mod", { id, path }),
+  setModEnabled: (id: string, modId: string, enabled: boolean) =>
+    invoke<ModEntry[]>("set_mod_enabled", { id, modId, enabled }),
+  moveMod: (id: string, modId: string, step: -1 | 1) => invoke<ModEntry[]>("move_mod", { id, modId, step }),
+  removeMod: (id: string, modId: string) => invoke<ModEntry[]>("remove_mod", { id, modId }),
+  revealMod: (id: string, modId: string) => invoke<void>("reveal_mod", { id, modId }),
+  modAntiCheat: (id: string) => invoke<string | null>("mod_anti_cheat", { id }),
+  confirmMod: (id: string, modId: string) => invoke<ModEntry[]>("confirm_mod", { id, modId }),
+  testMods: (id: string) => invoke<ModTest>("test_mods", { id }),
+  setModsEnabled: (id: string, enabled: boolean) => invoke<Game>("set_mods_enabled", { id, enabled }),
+  versionPolicy: () => invoke<VersionBlock | null>("version_policy"),
+  checkVersionPolicy: () => invoke<VersionBlock | null>("check_version_policy"),
+  installRequiredUpdate: () => invoke<void>("install_required_update"),
 };
 
 export const events = {
@@ -87,6 +105,12 @@ export const events = {
     listen<ScanReport>("starex://scan-finished", (e) => handler(e.payload)),
   taskProgress: (handler: (p: TaskProgress) => void): Promise<UnlistenFn> =>
     listen<TaskProgress>("starex://task-progress", (e) => handler(e.payload)),
+  versionPolicy: (handler: (b: VersionBlock | null) => void): Promise<UnlistenFn> =>
+    listen<VersionBlock | null>("starex://version-policy", (e) => handler(e.payload)),
+  updateProgress: (handler: (p: { received: number; total: number | null }) => void): Promise<UnlistenFn> =>
+    listen<{ received: number; total: number | null }>("starex://update-progress", (e) => handler(e.payload)),
+  modsCrash: (handler: (c: { gameId: string; suspects: ModSuspect[] }) => void): Promise<UnlistenFn> =>
+    listen<{ gameId: string; suspects: ModSuspect[] }>("starex://mods-crash", (e) => handler(e.payload)),
 };
 
 /** A URL the webview can load for a file in Starex's artwork folder. */
