@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.3.0](https://github.com/setjet/starex/compare/v0.2.0...v0.3.0) (2026-11-28)
+
+
+### Features
+
+* add the mods module to the core ([6fc6d77](https://github.com/setjet/starex/commit/6fc6d77fbf97063517ff371b62bdfeaf1159c100))
+* Big Picture shows the whole banner ([7e6aa81](https://github.com/setjet/starex/commit/7e6aa81e1f7c74f19e7153cf419b949ccf2a9b00))
+* commands for mods, anti-cheat and required updates ([0b9e1c0](https://github.com/setjet/starex/commit/0b9e1c0f3bc028edaa30a9161f9d9a5e01174a54))
+* dialogs can stack and highlight part of a title ([548c912](https://github.com/setjet/starex/commit/548c912a4dfc2ef3e272c556d43f4a1a7c29af65))
+* drop mods onto a game, plus the crash and update popups ([1e43c9c](https://github.com/setjet/starex/commit/1e43c9c964a4fc6452a6104f698503384f8ffef4))
+* file checks know about mods ([92aa413](https://github.com/setjet/starex/commit/92aa4130b6ea364c6c9748299138f8414929fb5d))
+* follow the version policy in the interface ([832a6df](https://github.com/setjet/starex/commit/832a6dfd992e2fce3ff6fea8dc3bd14bc98b00f5))
+* games remember whether mods are on ([afc1b72](https://github.com/setjet/starex/commit/afc1b725c32c4228e1c764f2a224870d2e44ee88))
+* interface calls for mods and required updates ([9a2fbf4](https://github.com/setjet/starex/commit/9a2fbf4dce63b9e87b12a7d954a13ab9256915db))
+* keep mods on for games that already had them ([464aea8](https://github.com/setjet/starex/commit/464aea8e281d4653c6c8b9080473ffcdef4ee6bb))
+* long game names end with an ellipsis ([1976058](https://github.com/setjet/starex/commit/197605827b4dbb47e8cf42be818b4802213d794d))
+* look up Valve Anti-Cheat on the Steam store ([0de9de4](https://github.com/setjet/starex/commit/0de9de45de9c5501154f712ed6a3323bbe5a651b))
+* mod actions ([f7a83d4](https://github.com/setjet/starex/commit/f7a83d437eb45132d83a1de17192c4f0c88e6e1a))
+* mod results after each launch, test runs, and a launch guard ([5990d6e](https://github.com/setjet/starex/commit/5990d6ef742bfc36f866a09cf6718dd337dc221f))
+* Mods panel ([dcf418f](https://github.com/setjet/starex/commit/dcf418fb05fab8425eec687a708a6e241b41fbec))
+* Mods panel on the game page, and a softer banner ([29682dd](https://github.com/setjet/starex/commit/29682ddfe435ad2d8f2f149d0311c7d2bf26b770))
+* mods switch action, crash popup and quiet test runs ([9fad962](https://github.com/setjet/starex/commit/9fad962c30833a33834634034a064ec7bf56fc51))
+* Mods switch in Properties, and a tidier General tab ([527bc95](https://github.com/setjet/starex/commit/527bc95bd7a41f3143436418e567563e7c104d5b))
+* mods that go in and come out cleanly ([be78887](https://github.com/setjet/starex/commit/be788872ac40ce0d49e717b0c8a0ecc222a51eca))
+* new games start with mods off ([1d17397](https://github.com/setjet/starex/commit/1d17397db6e185ded69482eba032bfc6f9c29790))
+* progressive blur component ([a67e04d](https://github.com/setjet/starex/commit/a67e04d21a4b241c482231f9df3eb09bc6a9daad))
+* remove Mark as finished from the game menu ([92e0dbd](https://github.com/setjet/starex/commit/92e0dbdce9e26454cb1cf68777fe933ee037d331))
+* required updates ([db24223](https://github.com/setjet/starex/commit/db24223f1c9aa87222c76acf88551f60baafca39))
+* scan .asi files too ([4294d7f](https://github.com/setjet/starex/commit/4294d7f7625cb0b6fe2ff465006f7ec55eab0da6))
+* start the version policy check ([00c9a89](https://github.com/setjet/starex/commit/00c9a89218f5fb6b3870812296254c747ec885be))
+* types for mods and required updates ([df247ce](https://github.com/setjet/starex/commit/df247ce29fe9087e8ed9af0ceafde35a9823e39c))
+* update required popup ([2e621ee](https://github.com/setjet/starex/commit/2e621ee18a2adfd072c9ca13d30da3c4ca21f9f0))
+
+
+### Bug fixes
+
+* banner text keeps the dark palette in every theme ([c88702e](https://github.com/setjet/starex/commit/c88702e33b72a85bb0e6e8ee84c02c324b2e4e82))
+* readable banner text in light mode ([7208393](https://github.com/setjet/starex/commit/72083934cc9132b617591ea7fed7002a2198e1bc))
+
+
+### Chores
+
+* point release-please back at 0.2.0, the last real release ([6cce98c](https://github.com/setjet/starex/commit/6cce98c97b0e9071bd485f0afae93a7b6857e4cc))
+
 ## [0.2.0](https://github.com/setjet/starex/compare/v0.1.0...v0.2.0) (2026-11-28)
 
 
