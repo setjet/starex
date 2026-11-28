@@ -39,8 +39,8 @@ $env:STAREX_DATA_DIR = "$env:TEMP\starex-dev"; bun run dev      # Windows PowerS
 
 | Path | What lives there |
 | --- | --- |
-| `crates/starex-core/src` | All game logic, one module per job: `library`, `inspect`, `binary`, `verify`, `manifest`, `antivirus`, `saves`, `launch`, `settings`, `stores` (Steam and Epic Games libraries). Every module has its tests at the bottom. |
-| `src-tauri/src` | The desktop app: `commands.rs` (what the interface can call), `sessions.rs` (running games), `artwork.rs`, `steam.rs` (news, achievements and play time from the Steam Web API), `discord.rs`. |
+| `crates/starex-core/src` | All game logic, one module per job: `library`, `inspect`, `binary`, `verify`, `manifest`, `antivirus`, `saves`, `mods` (installing mods and taking them out again), `launch`, `settings`, `stores` (Steam and Epic Games libraries). Every module has its tests at the bottom. |
+| `src-tauri/src` | The desktop app: `commands.rs` (what the interface can call), `sessions.rs` (running games), `artwork.rs`, `steam.rs` (news, achievements and play time from the Steam Web API), `discord.rs`, `policy.rs` (required updates). |
 | `src` | The interface. `lib/store.ts` holds the state and actions; components are in `components/`; every colour and size is in `styles/tokens.css`, with the light theme in `styles/light.css`. |
 
 ## Checks
@@ -94,4 +94,12 @@ Releases are automatic. Nobody edits a version number by hand.
 3. The release workflow builds Windows (x64), macOS (universal) and Linux (x64), signs the builds
    with the updater key and uploads them with `latest.json`.
 4. Installed copies of Starex find the new version on their next start and offer to update.
+
+### Requiring an update
+
+If a released version has a serious problem, the maintainer can require everyone on it to update.
+`scripts/version-policy.ps1` writes `policy.json` and signs it with the updater key, for example
+`./scripts/version-policy.ps1 -Minimum 0.3.1 -Message "..."`, or `-Clear` to lift every block.
+Pushing both files to `main` is enough: Starex reads them at start and every few hours, ignores
+them unless the signature is genuine, and only blocks a version while a newer one can be installed.
 
