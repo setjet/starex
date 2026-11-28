@@ -57,15 +57,6 @@
   --sx-shadow-card: 0 1px 2px rgba(20, 20, 20, 0.04);
   --sx-shadow-raised: 0 4px 14px rgba(20, 20, 20, 0.08);
   --sx-shadow-dialog: 0 8px 28px rgba(20, 20, 20, 0.12), 0 0 0 1px var(--sx-ring);
-
-  /* The game page's banner dissolves into the light page. */
-  --sx-scrim-hero: linear-gradient(180deg, rgba(245, 245, 246, 0) 35%, rgba(245, 245, 246, 0.75) 72%, #f5f5f6 100%);
-  --sx-scrim-side: linear-gradient(
-    90deg,
-    rgba(245, 245, 246, 0.8) 0%,
-    rgba(245, 245, 246, 0.4) 42%,
-    rgba(245, 245, 246, 0) 70%
-  );
 }
 
 /* Scrollbars */
@@ -154,26 +145,15 @@
   color: #ffffff;
 }
 
-/* The game page's title and details sit on the light-washed banner: no dark halo behind them,
-   and logos (often white) get a tight shadow so they stay readable */
-:root[data-theme="light"] .hero-title,
-:root[data-theme="light"] .hero-meta-item {
-  text-shadow: none;
-}
-
-:root[data-theme="light"] .hero-logo {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)) drop-shadow(0 4px 16px rgba(0, 0, 0, 0.25));
+/* The game page's banner keeps its own colours behind the (white) title and details, and fades
+   into the light page only behind the cards below it */
+:root[data-theme="light"] .hero {
+  --sx-hero-blend: transparent;
 }
 
 /* Backdrops behind the library fade into the light page */
 :root[data-theme="light"] .backdrop-dim {
   background: linear-gradient(180deg, rgba(245, 245, 246, 0.35) 0%, rgba(245, 245, 246, 0.82) 100%);
-}
-
-:root[data-theme="light"] .app[data-backdrop] .hero-scrim {
-  background:
-    linear-gradient(180deg, rgba(245, 245, 246, 0) 40%, rgba(245, 245, 246, 0.5) 100%),
-    var(--sx-scrim-side);
 }
 
 /* Epic's dark shield needs no light edge on a light card */
