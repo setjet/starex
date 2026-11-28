@@ -1,5 +1,6 @@
 //! Checks that a game has everything it needs to start.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
@@ -86,6 +87,8 @@ pub struct VerifyReport {
     pub bytes_checked: u64,
     pub missing: u64,
     pub modified: u64,
+    /// Files that mods changed on purpose, left out of `modified`.
+    pub modded: u64,
     pub duration_ms: u64,
     pub cancelled: bool,
     pub at: u64,
@@ -106,9 +109,12 @@ impl VerifyReport {
 }
 
 /// Verifies `game`. `baseline` is where Starex keeps this game's recorded baseline, if any.
+/// `mod_files` are the paths mods put in the game folder (lower-case, `/` between folders): a
+/// change there is the mod's doing, not damage.
 pub fn verify(
     game: &Game,
     baseline: &Path,
+    mod_files: &HashSet<String>,
     mode: VerifyMode,
     cancel: &AtomicBool,
     on_progress: &(dyn Fn(Progress) + Sync),
@@ -117,7 +123,7 @@ pub fn verify(
     let root = game.install_dir.as_path();
     let mut checks = Vec::new();
     let mut issues = Vec::new();
-    let (mut files_checked, mut bytes_checked, mut missing, mut modified) = (0, 0, 0, 0);
+    let (mut files_checked, mut bytes_checked, mut missing, mut modified, mut modded) = (0, 0, 0, 0, 0);
     let mut manifest_source = None;
     let mut cancelled = false;
 
@@ -178,11 +184,12 @@ pub fn verify(
         match loaded {
             Ok(Some((manifest, source))) => {
                 manifest_source = Some(source);
-                let outcome = check_files(root, &manifest, mode, cancel, on_progress);
+                let outcome = check_files(root, &manifest, mod_files, mode, cancel, on_progress);
                 files_checked = outcome.files;
                 bytes_checked = outcome.bytes;
                 missing = outcome.missing;
                 modified = outcome.modified;
+                modded = outcome.modded;
                 cancelled = outcome.cancelled;
                 checks.push(files_check(&manifest, source, mode, &outcome));
                 issues = outcome.issues;
@@ -220,6 +227,7 @@ pub fn verify(
         bytes_checked,
         missing,
         modified,
+        modded,
         duration_ms: started.elapsed().as_millis() as u64,
         cancelled,
         at: now_secs(),
@@ -348,6 +356,8 @@ struct FileOutcome {
     missing: u64,
     missing_required: u64,
     modified: u64,
+    /// Files a mod changed on purpose.
+    modded: u64,
     unreadable: u64,
     cancelled: bool,
     issues: Vec<FileIssue>,
@@ -356,6 +366,7 @@ struct FileOutcome {
 fn check_files(
     root: &Path,
     manifest: &Manifest,
+    mod_files: &HashSet<String>,
     mode: VerifyMode,
     cancel: &AtomicBool,
     on_progress: &(dyn Fn(Progress) + Sync),
@@ -371,6 +382,7 @@ fn check_files(
         AtomicU64::new(0), // modified
         AtomicU64::new(0), // unreadable
         AtomicU64::new(0), // bytes
+        AtomicU64::new(0), // changed by mods
     ];
     let report = |path: &str, kind: IssueKind, optional: bool| {
         let mut list = issues.lock().unwrap_or_else(|e| e.into_inner());
@@ -390,6 +402,12 @@ fn check_files(
         let Some(path) = manifest::resolve(root, &file.path) else {
             return;
         };
+        if !mod_files.is_empty() && mod_files.contains(&file.path.replace('\\', "/").to_ascii_lowercase()) {
+            counts[6].fetch_add(1, Ordering::Relaxed);
+            tracker.add_bytes(if hashing { file.size } else { 0 });
+            tracker.file_done();
+            return;
+        }
         let size = match fs::metadata(&path) {
             Ok(meta) if meta.is_file() => meta.len(),
             _ => {
@@ -436,6 +454,7 @@ fn check_files(
         missing: get(1),
         missing_required: get(2),
         modified: get(3),
+        modded: get(6),
         unreadable: get(4),
         bytes: get(5),
         cancelled: cancel.load(Ordering::Relaxed),
@@ -491,10 +510,21 @@ fn files_check(manifest: &Manifest, source: ManifestSource, mode: VerifyMode, o:
             VerifyMode::Quick => "present with the right sizes",
             VerifyMode::Full => "present and intact",
         };
-        (
-            CheckStatus::Pass,
-            format!("All {total} files are {how}, checked against {from}."),
-        )
+        let checked = total as u64 - o.modded;
+        if o.modded > 0 {
+            (
+                CheckStatus::Pass,
+                format!(
+                    "All {checked} other files are {how}, checked against {from}. {} by your mods.",
+                    plural(o.modded, "file is changed", "files are changed")
+                ),
+            )
+        } else {
+            (
+                CheckStatus::Pass,
+                format!("All {total} files are {how}, checked against {from}."),
+            )
+        }
     };
     Check {
         id: "files",
@@ -530,7 +560,6 @@ mod tests {
             last_scan: None,
             tags: Vec::new(),
             hidden: false,
-            completed: false,
             history: Vec::new(),
             profiles: Vec::new(),
             active_profile: None,
@@ -540,6 +569,7 @@ mod tests {
             store_playtime: None,
             run_as_admin: false,
             pre_launch: String::new(),
+            mods_enabled: false,
         }
     }
 
@@ -555,7 +585,7 @@ mod tests {
         let baseline = dir.path().join("baseline.json");
         let cancel = AtomicBool::new(false);
 
-        let report = verify(&g, &baseline, VerifyMode::Full, &cancel, &|_| {});
+        let report = verify(&g, &baseline, &HashSet::new(), VerifyMode::Full, &cancel, &|_| {});
         assert_eq!(report.status, CheckStatus::Pass, "no manifest is informational");
 
         manifest::build(&root, "G", Some(&g.executable), &cancel, &|_| {})
@@ -563,23 +593,48 @@ mod tests {
             .unwrap()
             .save(&baseline)
             .unwrap();
-        let ok = verify(&g, &baseline, VerifyMode::Full, &cancel, &|_| {});
+        let ok = verify(&g, &baseline, &HashSet::new(), VerifyMode::Full, &cancel, &|_| {});
         assert_eq!(ok.status, CheckStatus::Pass);
         assert_eq!(ok.files_checked, 3);
         assert_eq!(ok.manifest_source, Some(ManifestSource::Baseline));
 
         fs::write(root.join("data/a.pak"), b"abcd").unwrap(); // same size, different bytes
-        let quick = verify(&g, &baseline, VerifyMode::Quick, &cancel, &|_| {});
+        let quick = verify(&g, &baseline, &HashSet::new(), VerifyMode::Quick, &cancel, &|_| {});
         assert_eq!(quick.status, CheckStatus::Pass, "quick mode only checks sizes");
-        let full = verify(&g, &baseline, VerifyMode::Full, &cancel, &|_| {});
+        let full = verify(&g, &baseline, &HashSet::new(), VerifyMode::Full, &cancel, &|_| {});
         assert_eq!(full.status, CheckStatus::Warn);
         assert_eq!(full.modified, 1);
 
         fs::remove_file(root.join("data/b.pak")).unwrap();
-        let broken = verify(&g, &baseline, VerifyMode::Quick, &cancel, &|_| {});
+        let broken = verify(&g, &baseline, &HashSet::new(), VerifyMode::Quick, &cancel, &|_| {});
         assert_eq!(broken.status, CheckStatus::Fail);
         assert_eq!(broken.missing, 1);
         assert_eq!(broken.issues[0].kind, IssueKind::Missing);
+    }
+
+    #[test]
+    fn files_changed_by_mods_are_not_damage() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("game");
+        fs::create_dir_all(root.join("Data")).unwrap();
+        fs::write(root.join("game.exe"), fake_pe(0x8664, 2)).unwrap();
+        fs::write(root.join("Data/a.pak"), b"aaaa").unwrap();
+        let g = game(&root);
+        let baseline = dir.path().join("baseline.json");
+        let cancel = AtomicBool::new(false);
+        manifest::build(&root, "G", Some(&g.executable), &cancel, &|_| {})
+            .unwrap()
+            .unwrap()
+            .save(&baseline)
+            .unwrap();
+
+        fs::write(root.join("Data/a.pak"), b"modded pak").unwrap();
+        let mods: HashSet<String> = ["data/a.pak".to_owned()].into();
+        let report = verify(&g, &baseline, &mods, VerifyMode::Full, &cancel, &|_| {});
+        assert_eq!(report.status, CheckStatus::Pass);
+        assert_eq!((report.modified, report.modded), (0, 1));
+        let files = report.checks.iter().find(|c| c.id == "files").unwrap();
+        assert!(files.detail.contains("changed by your mods"), "{}", files.detail);
     }
 
     #[test]
@@ -604,6 +659,7 @@ mod tests {
         let report = verify(
             &game(&root),
             &root.join("none.json"),
+            &HashSet::new(),
             VerifyMode::Quick,
             &AtomicBool::new(false),
             &|_| {},
@@ -619,6 +675,7 @@ mod tests {
         let report = verify(
             &game(dir.path()),
             &dir.path().join("b.json"),
+            &HashSet::new(),
             VerifyMode::Quick,
             &AtomicBool::new(false),
             &|_| {},
@@ -635,6 +692,7 @@ mod tests {
             verify(
                 g,
                 &dir.path().join("b.json"),
+                &HashSet::new(),
                 VerifyMode::Quick,
                 &AtomicBool::new(false),
                 &|_| {},
