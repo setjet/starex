@@ -1,6 +1,6 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { CircleCheck, CircleX, FolderInput, Info, TriangleAlert } from "./components/icons";
+import { CircleCheck, CircleX, FolderInput, Info, Puzzle, TriangleAlert } from "./components/icons";
 import { createEffect, createSignal, ErrorBoundary, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { AddChooser } from "./components/AddChooser";
 import { AddGameDialog } from "./components/AddGameDialog";
@@ -10,6 +10,7 @@ import { ImportDialog } from "./components/ImportDialog";
 import { ChangelogDialog } from "./components/ChangelogDialog";
 import { GameView } from "./components/GameView";
 import { LibraryView } from "./components/LibraryView";
+import { ModCrashDialog } from "./components/ModsPanel";
 import { PropertiesDialog } from "./components/PropertiesDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -22,6 +23,9 @@ import { OverlayScrollbar } from "./components/ui/OverlayScrollbar";
 import { gameMenuItems } from "./components/gameMenu";
 import { ContextMenu } from "./components/ui/Menu";
 import { errorText } from "./lib/api";
+import { addMod, isModArchive } from "./lib/mods";
+import { initPolicy, requiredUpdate } from "./lib/policy";
+import { UpdateRequired } from "./components/UpdateRequired";
 import { activeTheme, applyAccent, applyTheme } from "./lib/theme";
 import {
   bigPicture,
@@ -43,6 +47,16 @@ export function App() {
   let search!: HTMLInputElement;
   let content: HTMLElement | undefined;
   const [dropping, setDropping] = createSignal(false);
+  /** The game a dragged mod archive would be added to. */
+  const [dropMod, setDropMod] = createSignal<string | null>(null);
+
+  const dropModArchive = (path: string) => {
+    const game = selectedGame();
+    if (dialog()) toast("Close the open dialog first, then drop the mod again.");
+    else if (!game) toast("Open a game first", { detail: "Then drop the mod on it to add it to that game." });
+    else if (!game.modsEnabled) toast("Turn on mods for this game first", { detail: "It's in the game's Properties, under General." });
+    else void addMod(game.id, path);
+  };
   const [failed, setFailed] = createSignal("");
   const [splashPlay, setSplashPlay] = createSignal(false);
   const [showSplash, setShowSplash] = createSignal(true);
@@ -55,6 +69,8 @@ export function App() {
   const [loaded, setLoaded] = createSignal(false);
   let finishSplash!: () => void;
   const splashFinished = new Promise<void>((resolve) => (finishSplash = resolve));
+  const [splashDone, setSplashDone] = createSignal(false);
+  void splashFinished.then(() => setSplashDone(true));
 
   onMount(async () => {
     try {
@@ -62,6 +78,7 @@ export function App() {
     } catch (e) {
       setFailed(errorText(e));
     }
+    void initPolicy().catch((e) => console.warn("version policy not read", e));
     // The window starts hidden so it never flashes white; show it once the first frame is ready.
     // The launch animation can be turned off in Settings > Appearance.
     const animate =
@@ -108,10 +125,20 @@ export function App() {
 
     const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
       const kind = event.payload.type;
+      if (kind === "enter") {
+        // A mod archive over a game you added goes to that game's mods.
+        const path = event.payload.paths[0] ?? "";
+        const game = selectedGame();
+        setDropMod(isModArchive(path) && game?.modsEnabled ? game.name : null);
+      }
       if (kind === "enter" || kind === "over") setDropping(true);
       else setDropping(false);
       if (kind === "drop") {
         const path = event.payload.paths[0];
+        if (path && isModArchive(path)) {
+          dropModArchive(path);
+          return;
+        }
         if (path && !dialog()) setDialog({ type: "addFolder", path });
         else if (path) toast("Close the open dialog first, then drop the folder again.");
       }
@@ -190,8 +217,10 @@ export function App() {
       <Show when={dropping()}>
         <div class="drop-overlay" aria-hidden="true">
           <div class="drop-card">
-            <FolderInput />
-            <span>Drop to add this game</span>
+            <Show when={dropMod()} fallback={<FolderInput />}>
+              <Puzzle />
+            </Show>
+            <span>{dropMod() ? `Drop to add this mod to ${dropMod()}` : "Drop to add this game"}</span>
           </div>
         </div>
       </Show>
@@ -223,6 +252,13 @@ export function App() {
               {(r) => (
                 <Show when={store.games.find((g) => g.id === r().id)} keyed>
                   {(game) => <SavesDialog game={game} />}
+                </Show>
+              )}
+            </Match>
+            <Match when={d.type === "modCrash" && d}>
+              {(r) => (
+                <Show when={store.games.find((g) => g.id === r().id)} keyed>
+                  {(game) => <ModCrashDialog game={game} suspects={r().suspects} />}
                 </Show>
               )}
             </Match>
@@ -266,6 +302,12 @@ export function App() {
             )}
           </Show>
         )}
+      </Show>
+
+      {/* A blocked version must update: shown once the launch loader is done, and never over a
+          running game (it waits until the game closes). */}
+      <Show when={splashDone() && Object.keys(store.running).length === 0 && requiredUpdate()}>
+        {(block) => <UpdateRequired block={block()} />}
       </Show>
 
       <Show when={showSplash()}>
