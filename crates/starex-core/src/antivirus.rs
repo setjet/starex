@@ -25,7 +25,7 @@ const MAX_FILE: u64 = 512 * 1024 * 1024;
 /// Extensions of files that can run code.
 const CODE_EXTENSIONS: &[&str] = &[
     "exe", "dll", "sys", "com", "scr", "cpl", "ocx", "drv", "efi", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs",
-    "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "reg", "so", "dylib", "sh", "command", "app",
+    "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "reg", "so", "dylib", "sh", "command", "app", "asi",
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
