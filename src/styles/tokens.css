@@ -5,11 +5,12 @@
  * surfaces, hairline borders, a light action colour and one blue accent. Every palette colour
  * comes from this file; component styles only add translucent shades of white and black.
  */
-/* The dark palette. Big Picture and the launch animation keep it in every theme; the light
-   palette (light.css) replaces it everywhere else. */
+/* The dark palette. Big Picture, the launch animation and the text on a game's banner keep it in
+   every theme; the light palette (light.css) replaces it everywhere else. */
 :root,
 .bp,
-.splash {
+.splash,
+.hero-content {
   color-scheme: dark;
 
   /* Surfaces, from the window frame up. */
@@ -72,8 +73,6 @@
   --sx-shadow-raised: 0 4px 14px rgba(0, 0, 0, 0.2);
   --sx-shadow-dialog: 0 8px 28px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--sx-ring);
   --sx-shadow-play: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 2px 6px rgba(0, 0, 0, 0.18);
-  --sx-scrim-hero: linear-gradient(180deg, rgba(26, 26, 26, 0) 35%, rgba(26, 26, 26, 0.72) 72%, #1a1a1a 100%);
-  --sx-scrim-side: linear-gradient(90deg, rgba(13, 13, 13, 0.72) 0%, rgba(13, 13, 13, 0.32) 42%, rgba(13, 13, 13, 0) 70%);
   --sx-scrim-cover: linear-gradient(180deg, rgba(0, 0, 0, 0) 45%, rgba(0, 0, 0, 0.78) 100%);
 }
 
