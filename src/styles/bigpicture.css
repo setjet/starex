@@ -99,12 +99,23 @@
   object-fit: cover;
 }
 
-.bp-scrim {
+/* A banner shows whole: it spans the screen's width from the top instead of being zoomed to
+   fill it. A mirrored copy below carries the art on into the bottom blur without a seam. */
+.bp-art-strip {
   position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, rgba(13, 13, 13, 0.82) 0%, rgba(13, 13, 13, 0.35) 50%, rgba(13, 13, 13, 0.1) 100%),
-    linear-gradient(180deg, rgba(13, 13, 13, 0.3) 0%, rgba(13, 13, 13, 0) 30%, rgba(13, 13, 13, 0.7) 68%, #0d0d0d 100%);
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.bp-art-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bp-art-mirror {
+  transform: scaleY(-1);
 }
 
 .bp > :not(.bp-scene) {
