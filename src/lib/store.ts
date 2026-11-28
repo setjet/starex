@@ -3,7 +3,7 @@ import { createStore, produce, reconcile } from "solid-js/store";
 import { api, errorText, events, fileUrl } from "./api";
 import { count, playtime } from "./format";
 import { toast } from "./toast";
-import type { FoundGame, Game, Runtime, ScanReport, Settings, Store, TaskProgress, VerifyMode, VerifyReport } from "./types";
+import type { FoundGame, Game, ModSuspect, Runtime, ScanReport, Settings, Store, TaskProgress, VerifyMode, VerifyReport } from "./types";
 import { checkForUpdates, loadVersion } from "./updater";
 
 const defaultSettings: Settings = {
@@ -213,6 +213,7 @@ export type Dialog =
   | { type: "changelog" }
   | { type: "welcome" }
   | { type: "import"; store: Store }
+  | { type: "modCrash"; id: string; suspects: ModSuspect[] }
   | { type: "palette" };
 
 /** Big Picture: the fullscreen, controller-friendly view. */
@@ -307,6 +308,9 @@ export async function init() {
     events.taskProgress((p) => setStore("tasks", p.gameId, p.done ? undefined : p)),
     events.scanFinished(onScanFinished),
     events.playRequest(playFromShortcut),
+    events.modsCrash((c) => {
+      if (!dialog()) setDialog({ type: "modCrash", id: c.gameId, suspects: c.suspects });
+    }),
     events.session((e) => {
       if (e.state === "running") {
         setStore("running", e.gameId, e.startedAt);
@@ -322,6 +326,8 @@ export async function init() {
       if (e.game) upsert(e.game);
       setSavesVersion((v) => v + 1);
       if (e.game?.source?.store === "steam") setTimeout(() => void syncSteamPlaytime(), 90_000);
+      // A test run of the game's mods reports its own result.
+      if (e.test) return;
       const name = e.game?.name ?? "The game";
       if (e.exitHint) {
         toast(`${name} stopped with an error`, { tone: "warning", detail: e.exitHint, duration: 9000 });
@@ -564,6 +570,17 @@ export async function patchGame(id: string, patch: Parameters<typeof api.updateG
   } catch (e) {
     toast("Could not save", { tone: "danger", detail: errorText(e) });
     return null;
+  }
+}
+
+/** Turns mods on or off for a game. Off takes them out of the game folder and keeps the list. */
+export async function setGameMods(id: string, on: boolean) {
+  try {
+    upsert(await api.setModsEnabled(id, on));
+    return true;
+  } catch (e) {
+    toast(on ? "Could not turn mods on" : "Could not turn mods off", { tone: "warning", detail: errorText(e) });
+    return false;
   }
 }
 
