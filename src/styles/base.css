@@ -50,8 +50,21 @@ textarea {
   color: inherit;
 }
 
-button {
+/* Anything that can be clicked shows the hand; a disabled control keeps the arrow. */
+button,
+input[type="checkbox"],
+input[type="range"],
+select {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
   cursor: default;
+}
+
+button {
   background: none;
   border: 0;
   padding: 0;
