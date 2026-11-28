@@ -17,6 +17,7 @@ pub mod launch;
 pub mod library;
 pub mod manifest;
 pub mod model;
+pub mod mods;
 pub mod pe;
 pub mod runtimes;
 pub mod savedb;
