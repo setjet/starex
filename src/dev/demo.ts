@@ -3,7 +3,7 @@
 
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { Game, Settings, VerifyReport } from "../lib/types";
+import type { Game, ModEntry, Settings, VerifyReport } from "../lib/types";
 
 const now = Math.floor(Date.now() / 1000);
 const day = 86400;
@@ -29,7 +29,6 @@ function game(id: string, name: string, extra: Partial<Game>): Game {
     lastScan: null,
     tags: [],
     hidden: false,
-    completed: false,
     history: [],
     profiles: [],
     activeProfile: null,
@@ -39,6 +38,7 @@ function game(id: string, name: string, extra: Partial<Game>): Game {
     storePlaytime: null,
     runAsAdmin: false,
     preLaunch: "",
+    modsEnabled: false,
     ...extra,
   };
 }
@@ -77,8 +77,8 @@ const games: Game[] = [
   }),
   game("hollow", "Hollow Meridian", { lastPlayed: now - 3 * day, playtimeSecs: 9_300, sessions: 6 }),
   game("ember", "Ember & Ash", {
+    modsEnabled: true,
     tags: ["Ported"],
-    completed: true,
     lastPlayed: now - 9 * day,
     playtimeSecs: 132_000,
     sessions: 71,
@@ -123,6 +123,45 @@ let settings: Settings = {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Demo mods by game, with the files each brings so the list can show shared files. */
+type DemoMod = Omit<ModEntry, "overrides" | "overriddenBy" | "replaces" | "warnings" | "lastLaunch"> & {
+  paths: string[];
+  replacesGame: number;
+  warnings?: ModEntry["warnings"];
+  lastLaunch?: ModEntry["lastLaunch"];
+};
+const demoMods: Record<string, DemoMod[]> = {
+  ember: [
+    { id: "m1", name: "BepInEx 5", kind: "loader", enabled: true, addedAt: now - 6 * day, target: "", files: 14, bytes: 1_200_000, scan: { at: now - 6 * day, status: "clean", threats: 0, filesScanned: 9 }, paths: ["winhttp.dll", "bepinex/core/bepinex.dll"], replacesGame: 0 },
+    { id: "m2", name: "Better HUD", kind: "bepinex", enabled: true, addedAt: now - 5 * day, target: "BepInEx/plugins/Better HUD", files: 3, bytes: 240_000, scan: { at: now - 5 * day, status: "clean", threats: 0, filesScanned: 1 }, paths: ["ui/hud.bundle", "ui/fonts.bundle", "betterhud.dll"], replacesGame: 0, lastLaunch: { at: now - day, outcome: "worked", detail: null } },
+    { id: "m3", name: "Ember HD Textures", kind: "files", enabled: true, addedAt: now - 2 * day, target: "", files: 812, bytes: 3_400_000_000, scan: { at: now - 2 * day, status: "clean", threats: 0, filesScanned: 0 }, paths: ["ui/hud.bundle", "textures/a.dds"], replacesGame: 640, warnings: [{ kind: "gameUpdated", message: "The game changed since this mod was added. It may need an update." }] },
+    { id: "m4", name: "Free Camera", kind: "bepinex", enabled: false, warnings: [{ kind: "wrongBuild", message: "This is a Mono game, but the plugin needs BepInEx for IL2CPP games." }], addedAt: now - day, target: "BepInEx/plugins/Free Camera", files: 1, bytes: 48_000, scan: { at: now - day, status: "clean", threats: 0, filesScanned: 1 }, paths: ["freecam.dll"], replacesGame: 0 },
+  ],
+};
+
+function modOverview(gameId: string): ModEntry[] {
+  const list = demoMods[gameId] ?? [];
+  const owner = new Map<string, string[]>();
+  for (const m of list.filter((m) => m.enabled)) for (const p of m.paths) owner.set(p, [...(owner.get(p) ?? []), m.id]);
+  return list.map(({ paths: _, replacesGame, warnings, lastLaunch, ...m }) => {
+    const overrides: ModEntry["overrides"] = [];
+    const overriddenBy: ModEntry["overriddenBy"] = [];
+    for (const ids of owner.values()) {
+      if (ids.length < 2) continue;
+      const winner = ids[ids.length - 1] ?? "";
+      const add = (to: ModEntry["overrides"], other: string) => {
+        const name = list.find((x) => x.id === other)?.name ?? "";
+        const found = to.find((o) => o.modId === other);
+        if (found) found.files++;
+        else to.push({ modId: other, name, files: 1 });
+      };
+      if (winner === m.id) ids.slice(0, -1).forEach((l) => add(overrides, l));
+      else if (ids.includes(m.id)) add(overriddenBy, winner);
+    }
+    return { ...m, overrides, overriddenBy, replaces: m.enabled ? replacesGame : 0, warnings: warnings ?? [], lastLaunch: lastLaunch ?? null };
+  });
+}
+
 function report(id: string, mode: "quick" | "full"): VerifyReport {
   return {
     gameId: id,
@@ -139,6 +178,7 @@ function report(id: string, mode: "quick" | "full"): VerifyReport {
     bytesChecked: 68_000_000_000,
     missing: 0,
     modified: 0,
+    modded: 0,
     durationMs: mode === "full" ? 6400 : 310,
     cancelled: false,
     at: Math.floor(Date.now() / 1000),
@@ -339,6 +379,88 @@ export function installDemo() {
           };
         case "open_steam_news":
           return null;
+        case "list_mods":
+          await sleep(150);
+          return modOverview(id);
+        case "add_mod": {
+          await sleep(1600);
+          const path = String(args.path);
+          if (/\.rar$/i.test(path)) throw "Starex cannot open .rar files yet. Extract it, then add the folder.";
+          const base = path.split(/[\\/]/).pop() ?? "Mod";
+          const name = (base.replace(/\.(zip|7z)$/i, "").split("-")[0] ?? base).replace(/_/g, " ");
+          (demoMods[id] ??= []).push({
+            id: `m${Date.now()}`,
+            name,
+            kind: /\.7z$/i.test(path) ? "pak" : "bepinex",
+            enabled: true,
+            addedAt: Math.floor(Date.now() / 1000),
+            target: "",
+            files: 4,
+            bytes: 90_000,
+            scan: { at: now, status: "clean", threats: 0, filesScanned: 1 },
+            paths: [`${name}.dll`],
+            replacesGame: 0,
+          });
+          return modOverview(id);
+        }
+        case "set_mod_enabled": {
+          await sleep(350);
+          const m = demoMods[id]?.find((x) => x.id === args.modId);
+          if (m) m.enabled = args.enabled as boolean;
+          return modOverview(id);
+        }
+        case "move_mod": {
+          await sleep(250);
+          const list = demoMods[id] ?? [];
+          const from = list.findIndex((x) => x.id === args.modId);
+          const to = from + (args.step as number);
+          const a = list[from];
+          const b = list[to];
+          if (a && b) {
+            list[from] = b;
+            list[to] = a;
+          }
+          return modOverview(id);
+        }
+        case "remove_mod":
+          await sleep(300);
+          demoMods[id] = (demoMods[id] ?? []).filter((x) => x.id !== args.modId);
+          return modOverview(id);
+        case "reveal_mod":
+          return null;
+        case "test_mods": {
+          await sleep(2500);
+          for (const m of demoMods[id] ?? []) if (m.enabled && !m.warnings?.length) m.lastLaunch = { at: Math.floor(Date.now() / 1000), outcome: "worked", detail: null };
+          return { worked: true, seconds: 20, mods: modOverview(id) };
+        }
+        // Add ?blocked to the address to preview the update-required popup.
+        case "version_policy":
+        case "check_version_policy":
+          return new URLSearchParams(location.search).has("blocked")
+            ? { message: "This version can delete save backups. Please update to keep playing.", updateReady: !new URLSearchParams(location.search).has("offline") }
+            : null;
+        case "install_required_update":
+          for (let i = 1; i <= 10; i++) {
+            await sleep(250);
+            void emit("starex://update-progress", { received: i * 3_400_000, total: 34_000_000 });
+          }
+          await sleep(1500);
+          throw "The update could not be installed. Try again. (demo)";
+        case "mod_anti_cheat":
+          return id === "tidal" || id === "nebula" ? "Easy Anti-Cheat" : null;
+        case "set_mods_enabled": {
+          await sleep(300);
+          // A changed copy, like the real backend sends: the app holds the demo's own objects, and
+          // changing those directly would slip past its change tracking.
+          const g = games.find((x) => x.id === id);
+          return g ? { ...(JSON.parse(JSON.stringify(g)) as Game), modsEnabled: args.enabled as boolean } : null;
+        }
+        case "confirm_mod": {
+          await sleep(300);
+          const m = demoMods[id]?.find((x) => x.id === args.modId);
+          if (m) m.warnings = [];
+          return modOverview(id);
+        }
         case "launch_link":
           return `starex://play/${id}`;
         case "take_launch_request":
