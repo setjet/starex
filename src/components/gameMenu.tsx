@@ -2,7 +2,6 @@ import {
   AppWindow,
   Eye,
   EyeOff,
-  Flag,
   FolderOpen,
   Globe,
   Image,
@@ -60,11 +59,6 @@ export function gameMenuItems(g: Game): MenuItem[] {
       label: g.favorite ? "Remove from favorites" : "Add to favorites",
       icon: <Star />,
       onSelect: () => void patchGame(g.id, { favorite: !g.favorite }),
-    },
-    {
-      label: g.completed ? "Mark as unfinished" : "Mark as finished",
-      icon: <Flag />,
-      onSelect: () => void patchGame(g.id, { completed: !g.completed }),
     },
     {
       label: g.hidden ? "Show in library" : "Hide from library",
