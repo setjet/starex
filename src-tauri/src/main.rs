@@ -5,6 +5,7 @@ mod artwork;
 mod commands;
 mod discord;
 mod firewall;
+mod policy;
 mod releases;
 mod savedb;
 mod sessions;
@@ -81,6 +82,8 @@ fn main() {
             // Opened from a game shortcut or a starex:// link: start that game once the window is ready.
             *state.launch_request() = shortcuts::requested_game(std::env::args());
             app.manage(state);
+            // Versions the maintainer has blocked must update before anything can be played.
+            policy::start(app.handle());
             // Logos stored before Starex trimmed their empty edges, fixed once in the background.
             artwork::trim_stored_logos_once(app.handle().clone());
 
@@ -172,6 +175,19 @@ fn main() {
             commands::steam_news,
             commands::steam_achievements,
             commands::open_steam_news,
+            commands::list_mods,
+            commands::add_mod,
+            commands::set_mod_enabled,
+            commands::move_mod,
+            commands::remove_mod,
+            commands::reveal_mod,
+            commands::mod_anti_cheat,
+            commands::confirm_mod,
+            commands::test_mods,
+            commands::set_mods_enabled,
+            commands::version_policy,
+            commands::check_version_policy,
+            commands::install_required_update,
         ])
         .run(tauri::generate_context!());
 
