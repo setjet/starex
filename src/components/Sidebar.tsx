@@ -27,6 +27,16 @@ const sortLabels: Record<LibrarySort, string> = {
   playtime: "Play time",
 };
 
+/** Names longer than this end at a word with "…"; the full name shows on hover. */
+const NAME_LIMIT = 22;
+
+function shortName(name: string): string {
+  if (name.length <= NAME_LIMIT) return name;
+  const cut = name.slice(0, NAME_LIMIT + 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 8 ? cut.slice(0, space) : cut.slice(0, NAME_LIMIT)).trimEnd()}…`;
+}
+
 export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
   return (
     <nav class="sidebar" aria-label="Library">
@@ -117,7 +127,9 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
               onDblClick={() => select(game.id)}
             >
               <GameIcon game={game} size={24} />
-              <span class="sidebar-item-name">{game.name}</span>
+              <span class="sidebar-item-name" title={shortName(game.name) !== game.name ? game.name : undefined}>
+                {shortName(game.name)}
+              </span>
               <Show
                 when={store.running[game.id]}
                 fallback={
