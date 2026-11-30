@@ -1,9 +1,3 @@
-//! Starts games and follows them until they close.
-//!
-//! Many games start through a small bootstrap executable that exits right away and leaves the
-//! real game running. So a session lasts while the started process *or any process whose
-//! executable lives in the game folder* is alive.
-
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +21,6 @@ use crate::state::{AppState, Session};
 
 pub const SESSION_EVENT: &str = "starex://session";
 pub const GAME_EVENT: &str = "starex://game-updated";
-/// The game crashed right after mods were turned on: the UI offers to turn them off.
 pub const MODS_CRASH_EVENT: &str = "starex://mods-crash";
 
 #[derive(Clone, Serialize)]
@@ -48,10 +41,8 @@ pub enum SessionEvent {
         game_id: String,
         seconds: u64,
         exit_code: Option<i32>,
-        /// A plain explanation when the exit code points at a known problem.
         exit_hint: Option<String>,
         game: Option<Box<Game>>,
-        /// A short test run of the game's mods, not real play.
         test: bool,
     },
 }
@@ -60,8 +51,6 @@ pub fn launch(app: &AppHandle, id: &str) -> Result<u64, String> {
     start(app, id, false)
 }
 
-/// Starts the game for a short test of its mods. A test run adds no play time and no save backup,
-/// and it counts as a crash when the game closes before the test ends.
 pub fn launch_test(app: &AppHandle, id: &str) -> Result<u64, String> {
     start(app, id, true)
 }
@@ -75,10 +64,8 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
         return Err("This game is already running.".into());
     }
     let stored = state.library().get(id).map_err(|e| e.to_string())?.clone();
-    // The launch profile chosen for Play (DX11, modded, …) decides the options and executable.
     let game = stored.with_profile(stored.active_profile.as_deref());
     let settings = state.settings().clone();
-    // A game from another launcher is started by that launcher, with none of Starex's own steps.
     let from_store = game.source.is_some();
     if from_store && !game.install_dir.is_dir() {
         return Err(format!(
@@ -107,7 +94,6 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
         }
     }
 
-    // The first time a game runs with a save folder, keep a copy of the saves it starts from.
     if game.backup_saves
         && !from_store
         && let Some(dir) = &game.save_dir
@@ -181,8 +167,6 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
     Ok(started_at)
 }
 
-/// Starts the game's own program: with Starex's own launch steps for games the user added, plain
-/// for a launcher's game that has no launcher link (GOG, Xbox).
 fn start_program(game: &Game, settings: &starex_core::settings::Settings, from_store: bool) -> Result<Started, String> {
     let wine = launch::find_wine(&settings.wine_path);
     let mut command = launch::command(game, wine.as_deref()).map_err(|e| e.to_string())?;
@@ -190,7 +174,6 @@ fn start_program(game: &Game, settings: &starex_core::settings::Settings, from_s
         log::info!("running the pre-launch command of {}", game.name);
         run_pre_launch(&mut pre).map_err(|reason| format!("{} did not start: {reason}", game.name))?;
     }
-    // "Run as administrator" goes straight to Windows' prompt, as for a program that asks for it.
     let spawned = if cfg!(windows) && game.run_as_admin && !from_store {
         Err(std::io::Error::from_raw_os_error(740))
     } else {
@@ -198,7 +181,6 @@ fn start_program(game: &Game, settings: &starex_core::settings::Settings, from_s
     };
     match spawned {
         Ok(child) => Ok(Started::Child(child)),
-        // The program asks to run as administrator. Ask Windows, which shows its UAC prompt.
         #[cfg(windows)]
         Err(e) if e.raw_os_error() == Some(ERROR_ELEVATION_REQUIRED) => {
             log::info!("{} needs administrator rights, asking Windows", game.name);
@@ -218,10 +200,8 @@ pub fn stop(app: &AppHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// How long a pre-launch command may run before Starex gives up on it.
 const PRE_LAUNCH_LIMIT: Duration = Duration::from_secs(120);
 
-/// Runs a game's pre-launch command and waits for it to finish.
 fn run_pre_launch(command: &mut std::process::Command) -> Result<(), String> {
     let mut child = command
         .spawn()
@@ -244,7 +224,6 @@ fn run_pre_launch(command: &mut std::process::Command) -> Result<(), String> {
     }
 }
 
-/// Turns a failed start into a sentence that says what to do.
 fn spawn_error(game: &Game, err: &std::io::Error) -> String {
     let name = &game.name;
     let code = err.raw_os_error();
@@ -263,7 +242,6 @@ fn spawn_error(game: &Game, err: &std::io::Error) -> String {
     format!("{name} could not start: {reason}")
 }
 
-/// Explains the exit codes that mean "the game could not even start properly".
 pub fn exit_hint(code: Option<i32>) -> Option<String> {
     let code = code? as u32;
     let hint = match code {
@@ -283,16 +261,11 @@ pub fn exit_hint(code: Option<i32>) -> Option<String> {
     Some(hint.to_owned())
 }
 
-/// Windows' answer when a program's manifest asks for administrator rights.
 #[cfg(windows)]
 const ERROR_ELEVATION_REQUIRED: i32 = 740;
 
-/// How long a launcher may take to start its game (it may update it first) before Starex stops
-/// waiting.
 const LAUNCHER_WAIT: Duration = Duration::from_secs(180);
 
-/// The process Starex started: an ordinary child, one Windows started as administrator, or none
-/// when a launcher (Steam, Epic) starts the game and Starex follows it by its folder.
 enum Started {
     Child(std::process::Child),
     #[cfg(windows)]
@@ -301,7 +274,6 @@ enum Started {
 }
 
 impl Started {
-    /// `Ok(Some(code))` once the process has ended.
     fn try_wait(&mut self) -> std::io::Result<Option<Option<i32>>> {
         match self {
             Started::Child(child) => child.try_wait().map(|s| s.map(|s| s.code())),
@@ -336,11 +308,9 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
     let mut exit_code = None;
     let mut child_alive = true;
     let mut exit_hint_override: Option<String> = None;
-    // A launcher's game counts from when its program appears, and Starex waits for it to.
     let launcher_deadline = matches!(child, Started::Launcher).then(|| std::time::Instant::now() + LAUNCHER_WAIT);
     let mut first_seen: Option<u64> = None;
 
-    // Show the game on Discord while it runs; dropping the presence clears it.
     let presence = {
         let settings = app.state::<AppState>().settings().clone();
         let app_id = if settings.discord_app_id.trim().is_empty() {
@@ -348,7 +318,6 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
         } else {
             settings.discord_app_id.clone()
         };
-        // A game Steam knows shows its own store art; Discord can only load images from the web.
         let image = stores::steam_app_id(&game)
             .map(|id| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header.jpg"));
         (settings.discord_presence && game.show_on_discord)
@@ -376,8 +345,6 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
                 **pid != own_pid
                     && match p.exe() {
                         Some(exe) => is_inside(&root, exe),
-                        // Some games (often with anti-cheat) hide their path from other apps;
-                        // then the program's name has to do.
                         None => program_name
                             .as_deref()
                             .is_some_and(|name| p.name().to_string_lossy().eq_ignore_ascii_case(name)),
@@ -419,8 +386,6 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
     } else {
         started_at
     };
-    // A launcher that never started the game leaves no session to record, and a test run of the
-    // game's mods is not play.
     let updated = if test {
         state.library().get(&game.id).ok().cloned()
     } else if from_launcher && first_seen.is_none() {
@@ -440,12 +405,8 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
     };
     log::info!("{} closed after {}s", game.name, ended_at - started_at);
 
-    // Keep a copy of the saves this session produced. The save folder may have been changed
-    // in Properties while the game ran, so use the library's current entry.
     let mut latest = updated.clone().unwrap_or_else(|| game.clone());
-    // A launcher's game keeps its saves to itself.
     let own = latest.source.is_none();
-    // A game that saved for the first time may now have a save folder the database knows.
     if own
         && latest.save_dir.is_none()
         && let Some(db) = state.savedb().clone()
@@ -470,10 +431,7 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
         }
     }
 
-    // How the game's mods did. A test that ran its course worked; one the game ended early did not.
     let mut suspects = Vec::new();
-    // Every game can have mods, a launcher's game too. A launcher that never started the game
-    // says nothing about them.
     if !(from_launcher && first_seen.is_none()) {
         let seconds = ended_at.saturating_sub(started_at);
         let stopped = stop.load(Ordering::Relaxed);
@@ -514,7 +472,6 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
             test,
         },
     );
-    // A test reports its own result; after real play, offer to turn the suspects off.
     if !test && !suspects.is_empty() {
         let _ = app.emit(
             MODS_CRASH_EVENT,
@@ -538,7 +495,6 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
     }
 }
 
-/// Starting a program as administrator through Windows' UAC prompt.
 #[cfg(windows)]
 mod elevated {
     use std::ffi::OsStr;
@@ -550,8 +506,6 @@ mod elevated {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, w};
 
-    /// The started program. Without a handle (Windows does not always give one), Starex follows
-    /// the game through the processes in its folder instead.
     pub struct Process(Option<HANDLE>);
 
     // SAFETY: a process handle can be waited on and closed from any thread.
@@ -570,7 +524,6 @@ mod elevated {
             }
         }
 
-        /// Best effort: Windows may not let Starex end a program running as administrator.
         pub fn kill(&mut self) {
             if let Some(handle) = self.0 {
                 // SAFETY: the handle is open until `drop`.
@@ -592,7 +545,6 @@ mod elevated {
         }
     }
 
-    /// Starts `command` as administrator. Windows shows its UAC prompt first.
     pub fn spawn(command: &Command) -> Result<Process, String> {
         if command.get_envs().next().is_some() {
             log::warn!("environment variables are not passed to a game started as administrator");
@@ -621,7 +573,6 @@ mod elevated {
         Ok(Process((!info.hProcess.is_invalid()).then_some(info.hProcess)))
     }
 
-    /// Joins arguments into one Windows command line, quoting the way programs parse it back.
     pub(super) fn join_args<'a>(args: impl Iterator<Item = &'a OsStr>) -> String {
         args.map(|a| quote(&a.to_string_lossy())).collect::<Vec<_>>().join(" ")
     }
@@ -648,8 +599,6 @@ mod elevated {
     }
 }
 
-/// A path in a form that compares the way Windows does: case-insensitive, `\` separated, no
-/// trailing separator and no `\\?\` prefix.
 fn path_key(path: &Path) -> String {
     let mut s = path.to_string_lossy().replace('/', "\\");
     if let Some(rest) = s.strip_prefix(r"\\?\") {
