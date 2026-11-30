@@ -1,16 +1,7 @@
-//! Discord Rich Presence: shows the game being played on the user's Discord profile.
-//!
-//! Starex talks to the Discord desktop app over its local IPC channel (a named pipe on Windows,
-//! a Unix socket elsewhere). Nothing goes over the internet from Starex; Discord shows the
-//! status to the user's friends as usual. When Discord is not running, nothing happens.
-
 use std::io::{Read, Write};
 
 use serde_json::json;
 
-/// The Discord application Starex reports as: the maintainer's "Starex" application at
-/// https://discord.com/developers/applications. The ID is public, not a secret. Users can still
-/// set their own in Settings.
 pub const DEFAULT_APP_ID: &str = "1575991160806056006";
 
 const HANDSHAKE: u32 = 0;
@@ -19,7 +10,6 @@ const FRAME: u32 = 1;
 trait Pipe: Read + Write + Send {}
 impl<T: Read + Write + Send> Pipe for T {}
 
-/// An open presence. Dropping it closes the connection, and Discord clears the status.
 pub struct Presence {
     pipe: Box<dyn Pipe>,
 }
@@ -75,10 +65,6 @@ fn open_pipe(index: u8) -> Option<Box<dyn Pipe>> {
 }
 
 impl Presence {
-    /// Shows `game_name` as being played since `started_at` (Unix seconds). `None` when Discord
-    /// is not running or refused the application ID.
-    /// `image` is a web address of the game's own art; without one, Discord shows the Starex logo
-    /// (the application's `starex` art asset). Discord can only load images from the internet.
     pub fn show(app_id: &str, game_name: &str, started_at: u64, image: Option<&str>) -> Option<Self> {
         let app_id = app_id.trim();
         if app_id.is_empty() {
