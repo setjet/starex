@@ -16,7 +16,6 @@ interface Props {
   align?: "start" | "end";
 }
 
-/** A list of actions anchored to a trigger. Arrow keys move, Enter selects, Escape closes. */
 export function Menu(props: Props) {
   const [open, setOpen] = createSignal(false);
   const [position, setPosition] = createSignal({ top: 0, left: 0, right: 0 });
@@ -116,13 +115,11 @@ function MenuItems(props: { items: MenuItem[]; onPick: () => void }) {
   );
 }
 
-/** The same list of actions, opened at the pointer by a right-click. */
 export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   let list!: HTMLDivElement;
   const [position, setPosition] = createSignal({ left: props.x, top: props.y });
 
   onMount(() => {
-    // Keep the whole menu on screen near the window's edges.
     const { width, height } = list.getBoundingClientRect();
     setPosition({
       left: Math.max(8, Math.min(props.x, window.innerWidth - width - 8)),
