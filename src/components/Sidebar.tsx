@@ -20,14 +20,11 @@ import { versionLabel } from "../lib/version";
 import { GameIcon } from "./GameArt";
 import { IconButton } from "./ui/Button";
 import { Menu } from "./ui/Menu";
+import { t } from "../lib/i18n";
 
-const sortLabels: Record<LibrarySort, string> = {
-  recent: "Recently played",
-  name: "Name",
-  playtime: "Play time",
-};
+const SORTS: LibrarySort[] = ["recent", "name", "playtime"];
+const sortLabel = (sort: LibrarySort) => t(`sidebar.sort.${sort}` as const);
 
-/** Names longer than this end at a word with "…"; the full name shows on hover. */
 const NAME_LIMIT = 22;
 
 function shortName(name: string): string {
@@ -39,14 +36,14 @@ function shortName(name: string): string {
 
 export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
   return (
-    <nav class="sidebar" aria-label="Library">
+    <nav class="sidebar" aria-label={t("sidebar.label")}>
       <div class="sidebar-search">
         <Search class="sidebar-search-icon" />
         <input
           ref={props.searchRef}
           class="sidebar-search-input"
           type="search"
-          placeholder="Search"
+          placeholder={t("sidebar.search")}
           spellcheck={false}
           value={query()}
           onInput={(e) => setQuery(e.currentTarget.value)}
@@ -60,10 +57,10 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
               if (first) select(first.id);
             }
           }}
-          aria-label="Search your library"
+          aria-label={t("sidebar.searchLabel")}
         />
         <Show when={query()}>
-          <button type="button" class="sidebar-search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+          <button type="button" class="sidebar-search-clear" aria-label={t("sidebar.clearSearch")} onClick={() => setQuery("")}>
             <X />
           </button>
         </Show>
@@ -78,21 +75,21 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
         <span class="sidebar-home-icon">
           <LayoutGrid />
         </span>
-        <span class="sidebar-item-name">Library</span>
+        <span class="sidebar-item-name">{t("sidebar.library")}</span>
         <span class="sidebar-count">{store.games.length}</span>
       </button>
 
       <div class="sidebar-section">
-        <span>Games</span>
+        <span>{t("sidebar.games")}</span>
         <Menu
           items={() => [
-            ...(Object.keys(sortLabels) as LibrarySort[]).map((sort) => ({
-              label: sortLabels[sort],
+            ...SORTS.map((sort) => ({
+              label: sortLabel(sort),
               icon: store.settings.librarySort === sort ? <CheckDot /> : <span class="menu-icon-space" />,
               onSelect: () => void saveSettings({ librarySort: sort }),
             })),
             {
-              label: "Show hidden games",
+              label: t("sidebar.showHidden"),
               icon: showHidden() ? <CheckDot /> : <span class="menu-icon-space" />,
               separatorBefore: true,
               onSelect: () => setShowHidden(!showHidden()),
@@ -100,7 +97,7 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
           ]}
           align="start"
           trigger={(p) => (
-            <IconButton label={`Sort: ${sortLabels[store.settings.librarySort]}`} size="sm" {...p}>
+            <IconButton label={t("sidebar.sortLabel", { sort: sortLabel(store.settings.librarySort) })} size="sm" {...p}>
               <ArrowDownUp />
             </IconButton>
           )}
@@ -112,7 +109,7 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
           each={visibleGames()}
           fallback={
             <Show when={store.games.length > 0}>
-              <p class="sidebar-empty">{query() ? `No games match "${query()}".` : "All your games are hidden."}</p>
+              <p class="sidebar-empty">{query() ? t("sidebar.noMatch", { query: query() }) : t("sidebar.allHidden")}</p>
             </Show>
           }
         >
@@ -134,11 +131,11 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
                 when={store.running[game.id]}
                 fallback={
                   <Show when={game.favorite}>
-                    <Star class="sidebar-favorite" aria-label="Favorite" />
+                    <Star class="sidebar-favorite" aria-label={t("sidebar.favorite")} />
                   </Show>
                 }
               >
-                <span class="sidebar-running" aria-label="Running" />
+                <span class="sidebar-running" aria-label={t("sidebar.running")} />
               </Show>
             </button>
           )}
@@ -148,20 +145,20 @@ export function Sidebar(props: { searchRef: (el: HTMLInputElement) => void }) {
       <div class="sidebar-footer">
         <button type="button" class="sidebar-add" onClick={() => setDialog({ type: "add" })}>
           <Plus />
-          <span>Add game</span>
+          <span>{t("sidebar.addGame")}</span>
           <kbd>Ctrl N</kbd>
         </button>
         <div class="sidebar-footer-row">
-          <IconButton label="Settings (Ctrl+,)" size="sm" onClick={() => setDialog({ type: "settings" })}>
+          <IconButton label={t("sidebar.settings")} size="sm" onClick={() => setDialog({ type: "settings" })}>
             <Settings />
           </IconButton>
-          <IconButton label="Big Picture mode" size="sm" onClick={() => setBigPicture(true)}>
+          <IconButton label={t("sidebar.bigPicture")} size="sm" onClick={() => setBigPicture(true)}>
             <Gamepad2 />
           </IconButton>
           <button type="button" class="sidebar-version" onClick={() => setDialog({ type: "settings", section: "updates" })}>
-            Starex {versionLabel()}
+            {t("sidebar.version", { version: versionLabel() })}
             <Show when={updater.available()}>
-              <span class="sidebar-version-dot" aria-label="Update available" />
+              <span class="sidebar-version-dot" aria-label={t("sidebar.updateAvailable")} />
             </Show>
           </button>
         </div>
