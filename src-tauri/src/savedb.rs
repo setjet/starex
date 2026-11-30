@@ -1,5 +1,3 @@
-//! Keeps the Ludusavi save database fresh and uses it to find games' save folders.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,11 +8,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::AppState;
 
-/// Refresh the database when the copy on disk is older than a week.
 const MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
 
-/// The database, loading it from disk and downloading it when missing or stale. `None` when
-/// turned off in Settings or not available (offline on first use).
 pub async fn get(app: &AppHandle) -> Option<Arc<SaveDb>> {
     let state = app.state::<AppState>();
     if !state.settings().save_database {
@@ -48,7 +43,6 @@ pub async fn get(app: &AppHandle) -> Option<Arc<SaveDb>> {
         }
         Err(e) => {
             log::warn!("save database not updated: {e}");
-            // An old copy is still far better than none.
             let old = SaveDb::load(&path).map(Arc::new);
             *state.savedb() = old.clone();
             old
@@ -79,7 +73,6 @@ async fn download(http: &reqwest::Client, target: &Path) -> Result<SaveDb, Strin
     .map_err(|e| e.to_string())?
 }
 
-/// The folders on this computer that `places` describes.
 fn places(game: &Game) -> Places {
     let home = dirs::home_dir();
     Places {
@@ -97,7 +90,6 @@ fn places(game: &Game) -> Places {
     }
 }
 
-/// Existing save folders the database knows for `game`, best first.
 pub fn save_dirs(db: &SaveDb, game: &Game) -> Vec<PathBuf> {
     let places = places(game);
     let mut found: Vec<PathBuf> = db
@@ -109,7 +101,6 @@ pub fn save_dirs(db: &SaveDb, game: &Game) -> Vec<PathBuf> {
     found
 }
 
-/// Copies a game's save backups to the cloud folder from Settings, if one is set.
 pub fn mirror_to_cloud(app: &AppHandle, game: &Game) {
     let state = app.state::<AppState>();
     let cloud = state.settings().cloud_backup_dir.trim().to_owned();
