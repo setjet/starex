@@ -1,61 +1,54 @@
 import { HardDrive } from "./icons";
 import { Show } from "solid-js";
-import { count, timeAgo } from "../lib/format";
+import { timeAgo } from "../lib/format";
 import { store } from "../lib/store";
 import { storeLabels } from "./ImportDialog";
 import type { Game } from "../lib/types";
 import { Spinner } from "./ui/Spinner";
+import { t, tn } from "../lib/i18n";
 
 type Tone = "ok" | "busy" | "warn" | "bad" | "idle" | "live";
 
-const taskLabels = {
-  verify: "Checking files",
-  baseline: "Recording baseline",
-  scan: "Scanning for viruses",
-} as const;
+const taskLabel = (task: "verify" | "baseline" | "scan") => t(`status.${task}` as const);
 
-/**
- * The state of the game's files on this computer, in one line. Shows, in order of importance:
- * playing, a check in progress, threats, problems, warnings, up to date, or not checked yet.
- */
 export function LocalStatus(props: { game: Game }) {
   const g = () => props.game;
   const task = () => store.tasks[g().id];
 
   const status = (): { tone: Tone; text: string } => {
-    if (store.running[g().id]) return { tone: "live", text: "Playing now" };
+    if (store.running[g().id]) return { tone: "live", text: t("status.playing") };
     const source = g().source;
     if (source) {
-      if (store.notInstalled[g().id]) return { tone: "bad", text: "Not installed" };
-      return { tone: "ok", text: `Installed with ${storeLabels[source.store]}` };
+      if (store.notInstalled[g().id]) return { tone: "bad", text: t("status.notInstalled") };
+      return { tone: "ok", text: t("status.installedWith", { store: storeLabels[source.store] }) };
     }
-    const t = task();
-    if (t) {
-      const p = t.progress;
+    const running = task();
+    if (running) {
+      const p = running.progress;
       const share = p.totalBytes > 0 ? p.doneBytes / p.totalBytes : p.totalFiles > 0 ? p.doneFiles / p.totalFiles : 0;
-      return { tone: "busy", text: `${taskLabels[t.task]}${share > 0 ? ` · ${Math.round(share * 100)}%` : "…"}` };
+      return { tone: "busy", text: `${taskLabel(running.task)}${share > 0 ? ` · ${Math.round(share * 100)}%` : "…"}` };
     }
-    if (g().lastScan?.status === "threats") return { tone: "bad", text: "Threats found" };
+    if (g().lastScan?.status === "threats") return { tone: "bad", text: t("status.threats") };
     const v = g().lastVerification;
-    if (!v) return { tone: "idle", text: "Not checked yet" };
+    if (!v) return { tone: "idle", text: t("status.notChecked") };
     if (v.status === "fail") {
-      return { tone: "bad", text: v.missing > 0 ? `${count(v.missing, "file")} missing` : "Problems found" };
+      return { tone: "bad", text: v.missing > 0 ? t("status.missing", { files: tn("count.file", v.missing) }) : t("status.problems") };
     }
-    if (v.status === "warn") return { tone: "warn", text: "Needs attention" };
-    return { tone: "ok", text: "Up to date" };
+    if (v.status === "warn") return { tone: "warn", text: t("status.attention") };
+    return { tone: "ok", text: t("status.upToDate") };
   };
 
   const detail = () => {
     const source = g().source;
     if (source) {
       return store.notInstalled[g().id]
-        ? `Uninstalled in ${storeLabels[source.store]}. Install it there to play it here.`
-        : `${storeLabels[source.store]} keeps this game up to date. Starex starts it through ${storeLabels[source.store]}.`;
+        ? t("status.uninstalledIn", { store: storeLabels[source.store] })
+        : t("status.storeKeeps", { store: storeLabels[source.store] });
     }
     const v = g().lastVerification;
-    const parts = [v ? `Files checked ${timeAgo(v.at)}` : "Files not checked yet"];
+    const parts = [v ? t("status.filesChecked", { when: timeAgo(v.at) }) : t("status.filesNotChecked")];
     const scan = g().lastScan;
-    if (scan && scan.status !== "unavailable") parts.push(`virus scan ${timeAgo(scan.at)}`);
+    if (scan && scan.status !== "unavailable") parts.push(t("status.virusScan", { when: timeAgo(scan.at) }));
     return `${parts.join(" · ")}.`;
   };
 
@@ -67,7 +60,7 @@ export function LocalStatus(props: { game: Game }) {
         </Show>
       </span>
       <span class="local-status-copy">
-        <span class="local-status-label">Local status</span>
+        <span class="local-status-label">{t("status.label")}</span>
         <span class="local-status-value">
           {status().text}
         </span>
