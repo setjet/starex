@@ -7,6 +7,7 @@ import { AddGameDialog } from "./components/AddGameDialog";
 import { BigPicture } from "./components/BigPicture";
 import { CommandPalette } from "./components/CommandPalette";
 import { ImportDialog } from "./components/ImportDialog";
+import { GithubDialog } from "./components/GithubDialog";
 import { ChangelogDialog } from "./components/ChangelogDialog";
 import { GameView } from "./components/GameView";
 import { LibraryView } from "./components/LibraryView";
@@ -25,6 +26,7 @@ import { ContextMenu } from "./components/ui/Menu";
 import { errorText } from "./lib/api";
 import { addMod, isModArchive } from "./lib/mods";
 import { initPolicy, requiredUpdate } from "./lib/policy";
+import { splashReplay, setSplashReplay, testRequired } from "./lib/testing";
 import { UpdateRequired } from "./components/UpdateRequired";
 import { activeTheme, applyAccent, applyTheme } from "./lib/theme";
 import {
@@ -42,28 +44,25 @@ import {
   store,
 } from "./lib/store";
 import { dismiss, toast, toasts } from "./lib/toast";
+import { t } from "./lib/i18n";
 
 export function App() {
   let search!: HTMLInputElement;
   let content: HTMLElement | undefined;
   const [dropping, setDropping] = createSignal(false);
-  /** The game a dragged mod archive would be added to. */
   const [dropMod, setDropMod] = createSignal<string | null>(null);
 
   const dropModArchive = (path: string) => {
     const game = selectedGame();
-    if (dialog()) toast("Close the open dialog first, then drop the mod again.");
-    else if (!game) toast("Open a game first", { detail: "Then drop the mod on it to add it to that game." });
-    else if (!game.modsEnabled) toast("Turn on mods for this game first", { detail: "It's in the game's Properties, under General." });
+    if (dialog()) toast(t("app.closeDialogMod"));
+    else if (!game) toast(t("app.openGameFirst"), { detail: t("app.openGameFirstDetail") });
+    else if (!game.modsEnabled) toast(t("app.modsOffFirst"), { detail: t("app.modsOffFirstDetail") });
     else void addMod(game.id, path);
   };
   const [failed, setFailed] = createSignal("");
   const [splashPlay, setSplashPlay] = createSignal(false);
   const [showSplash, setShowSplash] = createSignal(true);
-  // The launch loader waits for the startup work, but never longer than this.
   const MAX_LOAD_MS = 8000;
-  // Without the loader (turned off, or reduced motion), the window opens once the startup work is
-  // done, waiting at most this long.
   const QUIET_LOAD_MS = 3000;
   const [loadProgress, setLoadProgress] = createSignal(0);
   const [loaded, setLoaded] = createSignal(false);
@@ -79,21 +78,15 @@ export function App() {
       setFailed(errorText(e));
     }
     void initPolicy().catch((e) => console.warn("version policy not read", e));
-    // The window starts hidden so it never flashes white; show it once the first frame is ready.
-    // The launch animation can be turned off in Settings > Appearance.
     const animate =
       store.settings.launchAnimation && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!animate) {
       setShowSplash(false);
       finishSplash();
     }
-    // The startup work: install states, Steam play time, new launcher games and artwork. It runs
-    // the same with or without the launch loader, which stays until it is done (at least five
-    // seconds, at most MAX_LOAD_MS).
     const work = startupTasks(setLoadProgress);
     const workOrTimeout = (ms: number) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
     void workOrTimeout(MAX_LOAD_MS).then(() => setLoaded(true));
-    // The first time Starex opens: a welcome, once the launch loader has finished.
     if (!store.settings.welcomeSeen) {
       void splashFinished.then(() =>
         setTimeout(() => {
@@ -101,20 +94,21 @@ export function App() {
         }, 100),
       );
     }
-    // Games newly installed with Steam or Epic, when that is on in Settings. Said once the launch
-    // loader has finished, so the message is seen.
     void Promise.all([work, splashFinished]).then(([added]) => {
       if (added.length === 0) return;
       const names = added.map((g) => g.name);
-      toast(added.length === 1 ? `${names[0]} added to your library` : `${added.length} new games added to your library`, {
+      toast(added.length === 1 ? t("app.addedOne", { name: names[0] ?? "" }) : t("app.addedMany", { n: added.length }), {
         tone: "success",
-        detail: added.length === 1 ? "Newly installed, found automatically." : names.slice(0, 4).join(", ") + (names.length > 4 ? " and more" : ""),
+        detail:
+          added.length === 1
+            ? t("app.addedDetail")
+            : names.length > 4
+              ? t("app.andMore", { names: names.slice(0, 4).join(", ") })
+              : names.join(", "),
       });
     });
-    // Started with the system: wait in the tray instead of opening.
     if (startHidden()) setSplashPlay(true);
     else {
-      // Without the loader, the window opens once everything has loaded, so nothing pops in.
       if (!animate) await workOrTimeout(QUIET_LOAD_MS);
       requestAnimationFrame(() => {
         void getCurrentWindow()
@@ -126,7 +120,6 @@ export function App() {
     const unlisten = await getCurrentWebview().onDragDropEvent((event) => {
       const kind = event.payload.type;
       if (kind === "enter") {
-        // A mod archive over a game you added goes to that game's mods.
         const path = event.payload.paths[0] ?? "";
         const game = selectedGame();
         setDropMod(isModArchive(path) && game?.modsEnabled ? game.name : null);
@@ -140,7 +133,7 @@ export function App() {
           return;
         }
         if (path && !dialog()) setDialog({ type: "addFolder", path });
-        else if (path) toast("Close the open dialog first, then drop the folder again.");
+        else if (path) toast(t("app.closeDialogFolder"));
       }
     });
     onCleanup(unlisten);
@@ -170,7 +163,6 @@ export function App() {
   document.addEventListener("keydown", onKey);
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
-  // Disable the webview's own context menu and reload shortcuts in release builds.
   if (!import.meta.env.DEV) {
     const block = (e: Event) => {
       const target = e.target as HTMLElement;
@@ -220,7 +212,7 @@ export function App() {
             <Show when={dropMod()} fallback={<FolderInput />}>
               <Puzzle />
             </Show>
-            <span>{dropMod() ? `Drop to add this mod to ${dropMod()}` : "Drop to add this game"}</span>
+            <span>{dropMod() ? t("app.dropMod", { name: dropMod() ?? "" }) : t("app.dropGame")}</span>
           </div>
         </div>
       </Show>
@@ -232,7 +224,10 @@ export function App() {
             <Match when={d.type === "add"}>
               <AddChooser />
             </Match>
-            <Match when={d.type === "addFolder" && d}>{(a) => <AddGameDialog initialPath={a().path} />}</Match>
+            <Match when={d.type === "addFolder" && d}>{(a) => <AddGameDialog initialPath={a().path} downloaded={a().downloaded} />}</Match>
+            <Match when={d.type === "github"}>
+              <GithubDialog />
+            </Match>
             <Match when={d.type === "settings" && d}>{(s) => <SettingsDialog section={s().section} />}</Match>
             <Match when={d.type === "properties" && d}>
               {(p) => (
@@ -304,35 +299,37 @@ export function App() {
         )}
       </Show>
 
-      {/* A blocked version must update: shown once the launch loader is done, and never over a
-          running game (it waits until the game closes). */}
       <Show when={splashDone() && Object.keys(store.running).length === 0 && requiredUpdate()}>
         {(block) => <UpdateRequired block={block()} />}
       </Show>
+      <Show when={store.testBuild ? testRequired() : null}>{(block) => <UpdateRequired block={block()} preview />}</Show>
 
       <Show when={showSplash()}>
         <Splash play={splashPlay()} ready={loaded()} progress={loadProgress()} onDone={finishSplash} />
       </Show>
+      <Show when={store.testBuild && splashReplay()} keyed>
+        <Splash play ready progress={1} onDone={() => setSplashReplay(0)} />
+      </Show>
 
       <div class="toasts" role="status" aria-live="polite">
         <For each={toasts()}>
-          {(t) => (
-            <div class="toast" data-tone={t.tone} data-leaving={t.leaving || undefined} onClick={() => dismiss(t.id)}>
+          {(item) => (
+            <div class="toast" data-tone={item.tone} data-leaving={item.leaving || undefined} onClick={() => dismiss(item.id)}>
               <Switch fallback={<Info class="toast-icon" />}>
-                <Match when={t.tone === "success"}>
+                <Match when={item.tone === "success"}>
                   <CircleCheck class="toast-icon" />
                 </Match>
-                <Match when={t.tone === "warning"}>
+                <Match when={item.tone === "warning"}>
                   <TriangleAlert class="toast-icon" />
                 </Match>
-                <Match when={t.tone === "danger"}>
+                <Match when={item.tone === "danger"}>
                   <CircleX class="toast-icon" />
                 </Match>
               </Switch>
               <div class="toast-copy">
-                <span class="toast-title">{t.title}</span>
-                <Show when={t.detail}>
-                  <span class="toast-detail">{t.detail}</span>
+                <span class="toast-title">{item.title}</span>
+                <Show when={item.detail}>
+                  <span class="toast-detail">{item.detail}</span>
                 </Show>
               </div>
             </div>
@@ -343,7 +340,6 @@ export function App() {
   );
 }
 
-/** Keeps one broken view from blanking the whole window. */
 function Guard(props: { children: JSX.Element; onReset?: () => void }) {
   return (
     <ErrorBoundary
@@ -351,7 +347,7 @@ function Guard(props: { children: JSX.Element; onReset?: () => void }) {
         console.error(error);
         return (
           <div class="empty">
-            <h1 class="empty-title">This view ran into a problem</h1>
+            <h1 class="empty-title">{t("app.viewProblem")}</h1>
             <p class="empty-text">{errorText(error)}</p>
             <button
               type="button"
@@ -361,7 +357,7 @@ function Guard(props: { children: JSX.Element; onReset?: () => void }) {
                 reset();
               }}
             >
-              Try again
+              {t("common.tryAgain")}
             </button>
           </div>
         );
@@ -375,7 +371,7 @@ function Guard(props: { children: JSX.Element; onReset?: () => void }) {
 function StartupError(props: { message: string }) {
   return (
     <div class="empty">
-      <h1 class="empty-title">Starex could not open your library</h1>
+      <h1 class="empty-title">{t("app.startupFailed")}</h1>
       <p class="empty-text">{props.message}</p>
     </div>
   );
