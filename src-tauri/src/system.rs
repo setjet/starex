@@ -1,6 +1,3 @@
-//! How Starex fits into the desktop: the tray icon, starting with the system, the global
-//! shortcut that brings it up, and closing to the tray.
-
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
@@ -11,10 +8,8 @@ use crate::commands::PLAY_EVENT;
 use crate::state::AppState;
 
 const TRAY_ID: &str = "starex";
-/// Passed when Starex starts with the system: it then waits in the tray instead of opening.
 pub const START_HIDDEN_ARG: &str = "--minimized";
 
-/// Brings the main window to the front.
 pub fn show_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -23,11 +18,35 @@ pub fn show_window(app: &AppHandle) {
     }
 }
 
-fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::new(app)?;
-    menu.append(&MenuItem::with_id(app, "open", "Open Starex", true, None::<&str>)?)?;
+struct TrayText {
+    open: &'static str,
+    play_before: &'static str,
+    play_after: &'static str,
+    quit: &'static str,
+}
 
-    // The five games played most recently.
+fn tray_text(language: &str) -> TrayText {
+    let (open, play_before, play_after, quit) = match language {
+        "zh" => ("打开 Starex", "启动 ", "", "退出 Starex"),
+        "es" => ("Abrir Starex", "Jugar a ", "", "Salir de Starex"),
+        "fr" => ("Ouvrir Starex", "Jouer à ", "", "Quitter Starex"),
+        "pt" => ("Abrir o Starex", "Jogar ", "", "Sair do Starex"),
+        "ru" => ("Открыть Starex", "Играть в ", "", "Выйти из Starex"),
+        _ => ("Open Starex", "Play ", "", "Quit Starex"),
+    };
+    TrayText {
+        open,
+        play_before,
+        play_after,
+        quit,
+    }
+}
+
+fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let text = tray_text(&app.state::<AppState>().settings().language);
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::with_id(app, "open", text.open, true, None::<&str>)?)?;
+
     let mut games: Vec<_> = app
         .state::<AppState>()
         .library()
@@ -40,11 +59,12 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if !games.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
         for game in games.iter().take(5) {
-            let label = if game.name.chars().count() > 40 {
-                format!("Play {}…", game.name.chars().take(39).collect::<String>())
+            let name = if game.name.chars().count() > 40 {
+                format!("{}…", game.name.chars().take(39).collect::<String>())
             } else {
-                format!("Play {}", game.name)
+                game.name.clone()
             };
+            let label = format!("{}{name}{}", text.play_before, text.play_after);
             menu.append(&MenuItem::with_id(
                 app,
                 format!("play:{}", game.id),
@@ -55,11 +75,10 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(app, "quit", "Quit Starex", true, None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "quit", text.quit, true, None::<&str>)?)?;
     Ok(menu)
 }
 
-/// Creates the tray icon.
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Starex")
@@ -70,7 +89,6 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "quit" => app.exit(0),
             id => {
                 if let Some(game) = id.strip_prefix("play:") {
-                    // Show Starex so any question before Play (a missing runtime) is visible.
                     show_window(app);
                     let _ = app.emit(PLAY_EVENT, game.to_owned());
                 }
@@ -93,14 +111,12 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Rebuilds the tray menu after the library changes.
 pub fn refresh_tray(app: &AppHandle) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id(TRAY_ID), tray_menu(app)) {
         let _ = tray.set_menu(Some(menu));
     }
 }
 
-/// Registers the global shortcut from Settings, replacing any earlier one.
 pub fn apply_shortcut(app: &AppHandle, accelerator: &str) -> Result<(), String> {
     let manager = app.global_shortcut();
     let _ = manager.unregister_all();
@@ -120,7 +136,6 @@ pub fn apply_shortcut(app: &AppHandle, accelerator: &str) -> Result<(), String> 
         .map_err(|_| format!("{accelerator} is already used by another program. Choose another combination."))
 }
 
-/// Turns starting with the system on or off.
 pub fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
     let launcher = app.autolaunch();
     let current = launcher.is_enabled().unwrap_or(false);
@@ -131,9 +146,6 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
         .map_err(|e| format!("Could not change starting with the system: {e}"))
 }
 
-/// The signed-in user's name for greeting them: the display name Windows shows on the Start menu
-/// (the Microsoft account's name when there is one), the full name on macOS and Linux, else the
-/// account name. Read once and kept.
 pub fn user_display_name() -> String {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
@@ -147,7 +159,6 @@ pub fn user_display_name() -> String {
 
 #[cfg(windows)]
 fn os_display_name() -> Option<String> {
-    // The WinRT user API needs a COM apartment of its own, so ask from a short-lived thread.
     std::thread::spawn(|| {
         use windows::Foundation::IPropertyValue;
         use windows::System::{KnownUserProperties, User};
@@ -187,7 +198,6 @@ fn os_display_name() -> Option<String> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn os_display_name() -> Option<String> {
-    // The first part of the account's comment field in /etc/passwd is its full name.
     let user = std::env::var("USER").ok()?;
     let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
     passwd
