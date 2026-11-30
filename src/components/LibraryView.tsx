@@ -6,6 +6,7 @@ import { lastPlayedOf, launch, openContextMenu, query, select, setDialog, store,
 import { GameCover } from "./GameArt";
 import { StarMark } from "./StarMark";
 import { Button } from "./ui/Button";
+import { t, tn } from "../lib/i18n";
 
 export function LibraryView() {
 
@@ -14,19 +15,17 @@ export function LibraryView() {
       <div class="library page-enter">
         <header class="library-header">
           <div>
-            <h1 class="library-title">Library</h1>
-            <p class="library-subtitle">
-              {store.games.length} {store.games.length === 1 ? "game" : "games"}
-            </p>
+            <h1 class="library-title">{t("library.title")}</h1>
+            <p class="library-subtitle">{tn("count.game", store.games.length)}</p>
           </div>
           <Button variant="primary" icon={<Plus />} onClick={() => setDialog({ type: "add" })}>
-            Add game
+            {t("library.addGame")}
           </Button>
         </header>
 
         <Show
           when={visibleGames().length > 0}
-          fallback={<p class="library-no-results">{query() ? `No games match "${query()}".` : "No games in this view."}</p>}
+          fallback={<p class="library-no-results">{query() ? t("library.noMatch", { query: query() }) : t("library.noneInView")}</p>}
         >
           <div class="library-grid">
             <For each={visibleGames()}>
@@ -37,20 +36,19 @@ export function LibraryView() {
                   style={{ "--stagger": `${Math.min(index(), 12) * 24}ms` }}
                   data-running={store.running[game.id] ? "" : undefined}
                 >
-                  <button type="button" class="library-card-open" onClick={() => select(game.id)} aria-label={`Open ${game.name}`}>
+                  <button type="button" class="library-card-open" onClick={() => select(game.id)} aria-label={t("library.open", { name: game.name })}>
                     <GameCover game={game} />
                   </button>
                   <button
                     type="button"
                     class="library-card-play"
-                    aria-label={`Play ${game.name}`}
+                    aria-label={t("library.play", { name: game.name })}
                     disabled={!!store.running[game.id] || store.launching[game.id] || store.notInstalled[game.id]}
                     onClick={() => void launch(game.id)}
                   >
                     <Play />
                   </button>
                   <div class="library-card-meta">
-                    {/* Generated covers already carry the name. */}
                     <Show when={game.artwork.cover}>
                       <span class="library-card-name">{game.name}</span>
                     </Show>
@@ -59,13 +57,13 @@ export function LibraryView() {
                         when={store.running[game.id]}
                         fallback={
                           store.notInstalled[game.id]
-                            ? "Not installed"
+                            ? t("library.notInstalled")
                             : lastPlayedOf(game)
-                              ? `Played ${timeAgo(lastPlayedOf(game) ?? 0)}`
-                              : "Never played"
+                              ? t("library.played", { when: timeAgo(lastPlayedOf(game) ?? 0) })
+                              : t("library.neverPlayed")
                         }
                       >
-                        <span class="running-label">Playing now</span>
+                        <span class="running-label">{t("library.playingNow")}</span>
                       </Show>
                     </span>
                   </div>
@@ -79,7 +77,6 @@ export function LibraryView() {
   );
 }
 
-/** First run: a fan of covers previews the library this screen is waiting for. */
 function EmptyLibrary() {
   return (
     <div class="onboard">
@@ -91,18 +88,16 @@ function EmptyLibrary() {
         </div>
       </div>
 
-      <h1 class="onboard-title">Build your library</h1>
-      <p class="onboard-text">
-        Point Starex at any game folder. It finds the game, checks every file and keeps your saves safe.
-      </p>
+      <h1 class="onboard-title">{t("library.emptyTitle")}</h1>
+      <p class="onboard-text">{t("library.emptyText")}</p>
 
       <Button variant="primary" size="lg" icon={<Plus />} onClick={() => setDialog({ type: "add" })} data-autofocus>
-        Add a game
+        {t("library.addAGame")}
       </Button>
       <p class="onboard-hint">
         <kbd>Ctrl</kbd>
         <kbd>N</kbd>
-        <span>or drop a folder anywhere</span>
+        <span>{t("library.dropHint")}</span>
       </p>
     </div>
   );
