@@ -1,11 +1,10 @@
-import { ArrowUpRight, Bug, Star, X } from "./icons";
 import { api } from "../lib/api";
 import { saveSettings, setDialog, store } from "../lib/store";
 import { StarMark } from "./StarMark";
-import { Button, IconButton } from "./ui/Button";
+import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { t } from "../lib/i18n";
 
-/** Shown once, the first time Starex opens. */
 export function WelcomeDialog() {
   const close = () => {
     setDialog(null);
@@ -13,52 +12,40 @@ export function WelcomeDialog() {
   };
 
   return (
-    <Dialog title="Welcome to Starex" onClose={close} size="md" bare class="welcome">
-      <IconButton label="Close" size="sm" class="welcome-close" onClick={close}>
-        <X />
-      </IconButton>
-
+    <Dialog title={t("welcome.title")} onClose={close} size="sm" bare class="welcome">
       <div class="welcome-body">
-        <div class="welcome-mark" aria-hidden="true">
-          <StarMark size={64} />
-        </div>
+        <StarMark size={48} class="welcome-mark" />
         <h2 class="welcome-title">
-          Welcome to Starex
-          <span class="welcome-beta">Beta</span>
+          {t("welcome.title")}
+          <span class="welcome-beta">{t("welcome.beta")}</span>
         </h2>
         <p class="welcome-text">
-          Thank you for installing Starex. It is still in beta, so you may run into the occasional bug.
+          {t("welcome.text")} {t("welcome.star.text")}
         </p>
       </div>
 
-      <div class="welcome-links">
-        <button
-          type="button"
-          class="welcome-link"
-          onClick={() => void api.openLink(`${store.repository}/issues/new/choose`)}
+      <div class="welcome-actions">
+        <Button variant="secondary" full onClick={close} data-autofocus>
+          {t("welcome.later")}
+        </Button>
+        <Button
+          variant="secondary"
+          full
+          class="welcome-star"
+          icon={<GitHubMark />}
+          onClick={() => void api.openLink(store.repository)}
         >
-          <Bug />
-          <span class="welcome-link-copy">
-            <span class="welcome-link-title">Report a bug</span>
-            <span class="welcome-link-text">Tell us on GitHub and we'll fix it.</span>
-          </span>
-          <ArrowUpRight class="welcome-link-arrow" />
-        </button>
-        <button type="button" class="welcome-link" onClick={() => void api.openLink(store.repository)}>
-          <Star />
-          <span class="welcome-link-copy">
-            <span class="welcome-link-title">Star on GitHub</span>
-            <span class="welcome-link-text">It helps others find Starex.</span>
-          </span>
-          <ArrowUpRight class="welcome-link-arrow" />
-        </button>
-      </div>
-
-      <div class="welcome-footer">
-        <Button variant="primary" size="lg" onClick={close}>
-          Get started
+          {t("welcome.star.title")}
         </Button>
       </div>
     </Dialog>
+  );
+}
+
+function GitHubMark() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+    </svg>
   );
 }
