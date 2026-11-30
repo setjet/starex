@@ -20,6 +20,7 @@ import type {
   Runtime,
   Release,
   FoundGame,
+  GithubRelease,
   Store,
   SteamAccount,
   NewsItem,
@@ -29,8 +30,9 @@ import type {
   ModTest,
   VersionBlock,
 } from "./types";
+import { backendText } from "./backendText";
+import { t } from "./i18n";
 
-/** Typed wrappers over the Rust commands in `src-tauri/src/commands.rs`. */
 export const api = {
   bootstrap: () => invoke<Bootstrap>("bootstrap"),
   inspectFolder: (path: string) => invoke<FolderInspection>("inspect_folder", { path }),
@@ -41,7 +43,7 @@ export const api = {
   ) => invoke<Game>("add_game", { game, detected, scan }),
   scanFolder: (path: string, taskId: string) => invoke<ScanReport>("scan_folder", { path, taskId }),
   updateGame: (id: string, patch: GamePatch) => invoke<Game>("update_game", { id, patch }),
-  removeGame: (id: string) => invoke<void>("remove_game", { id }),
+  removeGame: (id: string, deleteFiles = false) => invoke<void>("remove_game", { id, deleteFiles }),
   setArtwork: (id: string, kind: ArtworkKind, source: string | null) =>
     invoke<Game>("set_artwork", { id, kind, source }),
   fetchArtwork: (id: string, overwrite: boolean) => invoke<Game>("fetch_artwork", { id, overwrite }),
@@ -92,6 +94,10 @@ export const api = {
   versionPolicy: () => invoke<VersionBlock | null>("version_policy"),
   checkVersionPolicy: () => invoke<VersionBlock | null>("check_version_policy"),
   installRequiredUpdate: () => invoke<void>("install_required_update"),
+  githubLookup: (link: string) => invoke<GithubRelease>("github_lookup", { link }),
+  githubInstall: (job: { owner: string; repo: string; tag: string; asset: string; size: number; folder: string; taskId: string }) =>
+    invoke<string>("github_install", job),
+  githubDiscard: (folder: string) => invoke<void>("github_discard", { folder }),
 };
 
 export const events = {
@@ -113,14 +119,16 @@ export const events = {
     listen<{ gameId: string; suspects: ModSuspect[] }>("starex://mods-crash", (e) => handler(e.payload)),
 };
 
-/** A URL the webview can load for a file in Starex's artwork folder. */
 export function fileUrl(path: string | null | undefined): string | undefined {
   return path ? convertFileSrc(path) : undefined;
 }
 
-/** Commands reject with a plain string; anything else gets a generic sentence. */
-export function errorText(error: unknown): string {
+export function errorRaw(error: unknown): string {
   if (typeof error === "string") return error;
   if (error instanceof Error) return error.message;
-  return "Something went wrong.";
+  return t("error.generic");
+}
+
+export function errorText(error: unknown): string {
+  return backendText(errorRaw(error));
 }
