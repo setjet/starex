@@ -1,6 +1,3 @@
-// Generated artwork for games without images: a soft, deterministic light field drawn from
-// Burn's spectrum wash, so every game gets its own look without a network request.
-
 const palette = ["#6fffc4", "#6db8ff", "#bb66ff", "#ff66c0", "#ffb875", "#74b9ff", "#d98ac9", "#6bc7d9"];
 
 function hash(text: string): number {
@@ -27,7 +24,6 @@ function alpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-/** A CSS background for `name`. The same name always gives the same image. */
 export function generatedArt(name: string, intensity = 1): string {
   const random = rng(hash(name.trim().toLowerCase()));
   const start = Math.floor(random() * palette.length);
@@ -42,7 +38,6 @@ export function generatedArt(name: string, intensity = 1): string {
   return [...layers, "linear-gradient(160deg, #1f1f1f 0%, #0d0d0d 100%)"].join(", ");
 }
 
-/** One or two letters for a game's monogram tile. */
 export function monogram(name: string): string {
   const words = name
     .replace(/[^\p{L}\p{N} ]/gu, " ")
