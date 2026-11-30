@@ -2,23 +2,23 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { CircleX, FolderInput, Info, ShieldAlert, ShieldCheck, TriangleAlert } from "./icons";
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { api, errorText } from "../lib/api";
-import { archLabel, bytes, count } from "../lib/format";
+import { archLabel, bytes } from "../lib/format";
+import { backendText } from "../lib/backendText";
 import { addGame, cancelTask, setDialog, store } from "../lib/store";
 import { toast } from "../lib/toast";
 import type { ExecutableCandidate, FolderInspection, ScanReport } from "../lib/types";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Progress, Spinner } from "./ui/Spinner";
+import { locale, t, tn } from "../lib/i18n";
 
-const packageLabels: Record<string, string> = {
-  microsoftGdk: "Microsoft GDK",
-  msix: "MSIX package",
-  xboxContainer: "Xbox container",
-  steam: "Steam",
-};
+const packageLabel = (p: string) =>
+  p === "microsoftGdk" ? "Microsoft GDK" : p === "steam" ? "Steam" : p === "msix" ? t("addFolder.package.msix") : p === "xboxContainer" ? t("addFolder.package.xboxContainer") : p;
 
-/** Choose a folder, let Starex inspect it, review and confirm. */
-export function AddGameDialog(props: { initialPath?: string }) {
+const archName = (arch: string) =>
+  arch === "universal" ? t("addFolder.arch.universal") : arch === "unknown" ? t("addFolder.arch.unknown") : (archLabel[arch] ?? arch);
+
+export function AddGameDialog(props: { initialPath?: string; downloaded?: boolean }) {
   const [phase, setPhase] = createSignal<"choose" | "scanning" | "review" | "notGame">("choose");
   const [inspection, setInspection] = createSignal<FolderInspection | null>(null);
   const [name, setName] = createSignal("");
@@ -27,7 +27,6 @@ export function AddGameDialog(props: { initialPath?: string }) {
   const [useArt, setUseArt] = createSignal(true);
   const [error, setError] = createSignal("");
   const [saving, setSaving] = createSignal(false);
-  // The virus scan runs before the game is added, as soon as the folder has been read.
   const [virus, setVirus] = createSignal<
     { state: "off" } | { state: "running"; taskId: string } | { state: "done"; report: ScanReport } | { state: "skipped" }
   >({ state: "off" });
@@ -37,6 +36,11 @@ export function AddGameDialog(props: { initialPath?: string }) {
     if (v.state === "running") void cancelTask(v.taskId);
   };
   onCleanup(stopScan);
+  let addedRoot: string | null = null;
+  onCleanup(() => {
+    const folder = props.downloaded ? props.initialPath : undefined;
+    if (folder && !addedRoot?.toLowerCase().startsWith(folder.toLowerCase())) void api.githubDiscard(folder).catch(() => {});
+  });
 
   const close = () => setDialog(null);
 
@@ -79,13 +83,11 @@ export function AddGameDialog(props: { initialPath?: string }) {
     try {
       const result = await api.inspectFolder(folder);
       setInspection(result);
-      // Not a game: say so in a small popup instead of the full review, and skip the virus scan.
-      // Private test builds add any folder with a program, game or not.
       if (!result.looksLikeGame && !store.testBuild) {
         setPhase("notGame");
         return;
       }
-      setName(result.suggestedName);
+      setName(backendText(result.suggestedName));
       const first = result.candidates.find((c) => c.runnable);
       const match = preferred && result.candidates.find((c) => c.path.toLowerCase() === preferred?.toLowerCase());
       setExe(match ? match.path : (first?.path ?? preferred));
@@ -98,16 +100,16 @@ export function AddGameDialog(props: { initialPath?: string }) {
   };
 
   const choose = async () => {
-    const picked = await open({ directory: true, title: "Choose the game's folder" });
+    const picked = await open({ directory: true, title: t("addFolder.chooseFolder") });
     if (typeof picked === "string") await scan(picked);
   };
 
   const browseExe = async () => {
     const root = inspection()?.root;
     const picked = await open({
-      title: "Choose the game's executable",
+      title: t("addFolder.chooseExe"),
       defaultPath: root,
-      filters: store.hostOs === "windows" ? [{ name: "Programs", extensions: ["exe", "bat", "cmd"] }] : undefined,
+      filters: store.hostOs === "windows" ? [{ name: t("addFolder.programs"), extensions: ["exe", "bat", "cmd"] }] : undefined,
     });
     if (typeof picked === "string") setExe(picked);
   };
@@ -152,7 +154,8 @@ export function AddGameDialog(props: { initialPath?: string }) {
         useArt() ? info.artwork : null,
         r ? { at: r.at, status: r.status, threats: r.threats.length, filesScanned: r.filesScanned } : null,
       );
-      toast(`${game.name} added`, { tone: "success", detail: "Run a quick check, or record a baseline while it works." });
+      addedRoot = info.root;
+      toast(t("addFolder.added", { name: game.name }), { tone: "success", detail: t("addFolder.addedDetail") });
       close();
     } catch (err) {
       setError(errorText(err));
@@ -163,11 +166,11 @@ export function AddGameDialog(props: { initialPath?: string }) {
 
   return (
     <Dialog
-      title={phase() === "notGame" ? "No game found" : "Add a game"}
+      title={phase() === "notGame" ? t("addFolder.noGame") : t("addFolder.title")}
       description={
         phase() === "review" || phase() === "notGame"
           ? inspection()?.root
-          : "Point Starex at the folder that holds the game's files."
+          : t("addFolder.description")
       }
       onClose={close}
       busy={saving()}
@@ -180,10 +183,10 @@ export function AddGameDialog(props: { initialPath?: string }) {
             <Show when={phase() === "notGame"}>
               <div class="dialog-footer-spacer" />
               <Button variant="secondary" onClick={close}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button variant="primary" onClick={() => void choose()}>
-                Choose another folder
+                {t("addFolder.another")}
               </Button>
             </Show>
           }
@@ -197,11 +200,11 @@ export function AddGameDialog(props: { initialPath?: string }) {
             }}
             disabled={saving()}
           >
-            Choose another folder
+            {t("addFolder.another")}
           </Button>
           <div class="dialog-footer-spacer" />
           <Button variant="secondary" onClick={close} disabled={saving()}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button
             variant={threats() ? "destructive" : "primary"}
@@ -210,7 +213,7 @@ export function AddGameDialog(props: { initialPath?: string }) {
             disabled={!canAdd()}
             loading={saving()}
           >
-            {threats() ? "Add anyway" : "Add to library"}
+            {threats() ? t("addFolder.addAnyway") : t("addFolder.add")}
           </Button>
         </Show>
       }
@@ -219,8 +222,8 @@ export function AddGameDialog(props: { initialPath?: string }) {
         <Match when={phase() === "choose"}>
           <button type="button" class="dropzone" onClick={() => void choose()} data-autofocus>
             <FolderInput class="dropzone-icon" />
-            <span class="dropzone-title">Choose a folder</span>
-            <span class="dropzone-text">or drop it on the Starex window</span>
+            <span class="dropzone-title">{t("addFolder.choose")}</span>
+            <span class="dropzone-text">{t("addFolder.orDrop")}</span>
           </button>
           <Show when={error()}>
             <p class="callout" data-level="error">
@@ -234,25 +237,23 @@ export function AddGameDialog(props: { initialPath?: string }) {
         <Match when={phase() === "scanning"}>
           <div class="scanning" role="status">
             <Spinner size={22} />
-            <span>Scanning the folder…</span>
+            <span>{t("addFolder.scanning")}</span>
           </div>
         </Match>
 
         <Match when={phase() === "notGame"}>
-          <p class="no-game-text">
-            Starex couldn't find a game in this folder. Choose the folder that holds the game's own files.
-          </p>
+          <p class="no-game-text">{t("addFolder.noGameText")}</p>
         </Match>
 
         <Match when={phase() === "review" && inspection()}>
           {(info) => (
             <form id="add-game-form" class="review" onSubmit={submit}>
               <div class="review-stats">
-                <span>{count(info().fileCount, "file")}</span>
+                <span>{tn("count.file", info().fileCount)}</span>
                 <span>{bytes(info().totalBytes)}</span>
-                <Show when={info().package}>{(p) => <span>{packageLabels[p()] ?? p()}</span>}</Show>
+                <Show when={info().package}>{(p) => <span>{packageLabel(p())}</span>}</Show>
                 <Show when={info().hasManifest}>
-                  <span data-tone="pass">Has a file manifest</span>
+                  <span data-tone="pass">{t("addFolder.manifest")}</span>
                 </Show>
               </div>
 
@@ -261,16 +262,16 @@ export function AddGameDialog(props: { initialPath?: string }) {
                   <div class="virus-check" role="status">
                     <div class="virus-check-row">
                       <Spinner size={16} />
-                      <span class="virus-check-title">Scanning for viruses</span>
+                      <span class="virus-check-title">{t("addFolder.scanningViruses")}</span>
                       <Show when={scanProgress()}>
                         {(p) => (
                           <span class="virus-check-meta">
-                            {p().doneFiles.toLocaleString()} of {count(p().totalFiles, "file")}
+                            {t("addFolder.of", { done: p().doneFiles.toLocaleString(locale()), total: tn("count.file", p().totalFiles) })}
                           </span>
                         )}
                       </Show>
                       <button type="button" class="virus-check-cancel" onClick={stopScan}>
-                        Skip
+                        {t("addFolder.skip")}
                       </button>
                     </div>
                     <Progress
@@ -282,8 +283,8 @@ export function AddGameDialog(props: { initialPath?: string }) {
                   {(r) => (
                     <p class="virus-check virus-check-row" data-tone="clean">
                       <ShieldCheck />
-                      <span class="virus-check-title">No threats found</span>
-                      <span class="virus-check-meta">{count(r().filesScanned, "program file")} scanned</span>
+                      <span class="virus-check-title">{t("addFolder.noThreats")}</span>
+                      <span class="virus-check-meta">{t("addFolder.scanned", { files: tn("count.programFile", r().filesScanned) })}</span>
                     </p>
                   )}
                 </Match>
@@ -292,12 +293,9 @@ export function AddGameDialog(props: { initialPath?: string }) {
                     <div class="callout" data-level="error">
                       <ShieldAlert />
                       <div class="callout-body">
-                        <span>
-                          Your antivirus flagged {count(r().threats.length, "file")}. Adding this game is not
-                          recommended.
-                        </span>
+                        <span>{t("addFolder.flagged", { files: tn("count.file", r().threats.length) })}</span>
                         <ul class="issue-list">
-                          <For each={r().threats}>{(t) => <li class="issue-path">{t.path}</li>}</For>
+                          <For each={r().threats}>{(threat) => <li class="issue-path">{threat.path}</li>}</For>
                         </ul>
                       </div>
                     </div>
@@ -307,16 +305,16 @@ export function AddGameDialog(props: { initialPath?: string }) {
                   {(r) => (
                     <p class="callout" data-level="warn">
                       <TriangleAlert />
-                      <span>{r().message ?? "The virus scan could not run."}</span>
+                      <span>{r().message ? backendText(r().message ?? "") : t("addFolder.scanFailed")}</span>
                     </p>
                   )}
                 </Match>
                 <Match when={virus().state === "skipped"}>
                   <p class="virus-check virus-check-row">
                     <ShieldAlert />
-                    <span class="virus-check-title">Virus scan skipped</span>
+                    <span class="virus-check-title">{t("addFolder.skipped")}</span>
                     <button type="button" class="virus-check-cancel" onClick={() => void scanForViruses(info().root)}>
-                      Scan
+                      {t("addFolder.scan")}
                     </button>
                   </p>
                 </Match>
@@ -336,28 +334,28 @@ export function AddGameDialog(props: { initialPath?: string }) {
                         <Info />
                       </Match>
                     </Switch>
-                    <span>{note.text}</span>
+                    <span>{backendText(note.text)}</span>
                   </p>
                 )}
               </For>
 
               <label class="field">
-                <span class="field-label">Name</span>
+                <span class="field-label">{t("addFolder.name")}</span>
                 <input class="input" value={name()} onInput={(e) => setName(e.currentTarget.value)} data-autofocus />
               </label>
 
               <div class="field">
                 <div class="field-label-row">
-                  <span class="field-label">Executable</span>
+                  <span class="field-label">{t("addFolder.executable")}</span>
                   <Button variant="ghost" size="sm" onClick={() => void browseExe()}>
-                    Browse…
+                    {t("addFolder.browse")}
                   </Button>
                 </div>
                 <Show
                   when={info().candidates.length > 0}
-                  fallback={<p class="field-description">No executable found. Browse for one.</p>}
+                  fallback={<p class="field-description">{t("addFolder.noExe")}</p>}
                 >
-                  <div class="candidates" role="radiogroup" aria-label="Executable">
+                  <div class="candidates" role="radiogroup" aria-label={t("addFolder.executable")}>
                     <For each={info().candidates}>
                       {(c) => (
                         <button
@@ -374,16 +372,16 @@ export function AddGameDialog(props: { initialPath?: string }) {
                           <span class="candidate-meta">
                             <Show
                               when={c.runnable}
-                              fallback={<span class="badge" data-tone="fail">{c.problem === "notExecutable" ? "Not a Windows program" : "Can't run here"}</span>}
+                              fallback={<span class="badge" data-tone="fail">{c.problem === "notExecutable" ? t("addFolder.notWindows") : t("addFolder.cantRun")}</span>}
                             >
                               <Show when={c.host === "emulated"}>
-                                <span class="badge" data-tone="info">{store.hostOs === "macos" ? "Rosetta" : "Emulated"}</span>
+                                <span class="badge" data-tone="info">{store.hostOs === "macos" ? "Rosetta" : t("addFolder.emulated")}</span>
                               </Show>
                               <Show when={c.host === "compat"}>
                                 <span class="badge" data-tone="info">Wine</span>
                               </Show>
                               <span class="badge">
-                                {c.format === "batch" || c.format === "script" ? "Launch script" : archLabel[c.arch ?? "unknown"]}
+                                {c.format === "batch" || c.format === "script" ? t("addFolder.script") : archName(c.arch ?? "unknown")}
                               </span>
                             </Show>
                             <span class="candidate-size">{bytes(c.size)}</span>
@@ -399,10 +397,10 @@ export function AddGameDialog(props: { initialPath?: string }) {
               </div>
 
               <label class="field">
-                <span class="field-label">Launch options</span>
+                <span class="field-label">{t("addFolder.options")}</span>
                 <input
                   class="input mono"
-                  placeholder="Optional, e.g. -windowed -dx12"
+                  placeholder={t("addFolder.optionsPlaceholder")}
                   value={args()}
                   spellcheck={false}
                   onInput={(e) => setArgs(e.currentTarget.value)}
@@ -412,10 +410,10 @@ export function AddGameDialog(props: { initialPath?: string }) {
               <Show when={hasArt()}>
                 <label class="art-found">
                   <input type="checkbox" checked={useArt()} onChange={(e) => setUseArt(e.currentTarget.checked)} />
-                  <span>Use the artwork found in the folder</span>
+                  <span>{t("addFolder.useArt")}</span>
                   <span class="art-found-kinds">
                     <For each={(["banner", "cover", "logo", "icon"] as const).filter((k) => info().artwork[k])}>
-                      {(kind) => <span class="badge">{kind[0]?.toUpperCase() + kind.slice(1)}</span>}
+                      {(kind) => <span class="badge">{t(`artwork.kind.${kind}` as const)}</span>}
                     </For>
                   </span>
                 </label>
@@ -430,15 +428,11 @@ export function AddGameDialog(props: { initialPath?: string }) {
   );
 }
 
-/** Always shown while adding a game: a virus check lowers the risk but cannot remove it. */
 function SafetyNotice() {
   return (
     <p class="safety-notice">
       <ShieldAlert />
-      <span>
-        Only add game files from sources you trust. Starex checks programs and scripts with your installed antivirus,
-        which cannot detect every threat.
-      </span>
+      <span>{t("addFolder.safety")}</span>
     </p>
   );
 }
