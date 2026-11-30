@@ -1,7 +1,6 @@
 import { createSignal, For, Match, onMount, Show, Switch } from "solid-js";
 import { api, errorText, fileUrl } from "../lib/api";
 import { generatedArt, monogram } from "../lib/art";
-import { count } from "../lib/format";
 import { importGame, refreshInstallStatus, select, setDialog } from "../lib/store";
 import type { FoundGame, Store } from "../lib/types";
 import { FadeImage } from "./GameArt";
@@ -9,6 +8,7 @@ import { Check, CircleX } from "./icons";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Progress, Spinner } from "./ui/Spinner";
+import { t, tn } from "../lib/i18n";
 
 export const storeLabels: Record<Store, string> = {
   steam: "Steam",
@@ -19,10 +19,6 @@ export const storeLabels: Record<Store, string> = {
 
 type RowState = "waiting" | "adding" | "added" | "failed";
 
-/**
- * Imports every game one launcher installed: it looks, then adds them one by one while the list
- * shows each game's progress. Games already in the library are left as they are.
- */
 export function ImportDialog(props: { store: Store }) {
   const label = storeLabels[props.store];
   const [phase, setPhase] = createSignal<"scanning" | "importing" | "done" | "error">("scanning");
@@ -73,16 +69,16 @@ export function ImportDialog(props: { store: Store }) {
 
   const close = () => setDialog(null);
   const title = () => {
-    if (phase() === "scanning") return `Looking for ${label} games`;
-    if (phase() === "importing") return `Importing from ${label}`;
-    if (phase() === "done" && added() > 0) return `${count(added(), "game")} imported`;
-    if (phase() === "done" && failed() > 0) return "Nothing was imported";
-    return `Import from ${label}`;
+    if (phase() === "scanning") return t("import.looking", { store: label });
+    if (phase() === "importing") return t("import.importing", { store: label });
+    if (phase() === "done" && added() > 0) return t("import.imported", { games: tn("count.game", added()) });
+    if (phase() === "done" && failed() > 0) return t("import.nothing");
+    return t("import.from", { store: label });
   };
   const description = () => {
-    if (phase() === "importing") return `Adding ${Math.min(finished() + 1, games().length)} of ${games().length}`;
+    if (phase() === "importing") return t("import.adding", { n: Math.min(finished() + 1, games().length), total: games().length });
     if (phase() === "done" && games().length > 0) {
-      return failed() > 0 ? `${count(failed(), "game")} could not be added.` : `Your ${label} games are in your library.`;
+      return failed() > 0 ? t("import.couldNotAdd", { games: tn("count.game", failed()) }) : t("import.inLibrary", { store: label });
     }
     return undefined;
   };
@@ -102,7 +98,7 @@ export function ImportDialog(props: { store: Store }) {
             when={firstAdded()}
             fallback={
               <Button variant="primary" onClick={close}>
-                Done
+                {t("common.done")}
               </Button>
             }
           >
@@ -114,7 +110,7 @@ export function ImportDialog(props: { store: Store }) {
                   close();
                 }}
               >
-                Done
+                {t("common.done")}
               </Button>
             )}
           </Show>
@@ -125,13 +121,13 @@ export function ImportDialog(props: { store: Store }) {
         <Match when={phase() === "scanning"}>
           <div class="scanning" role="status">
             <Spinner size={22} />
-            <span>Looking for installed games…</span>
+            <span>{t("import.scanning")}</span>
           </div>
         </Match>
 
         <Match when={phase() === "error"}>
           <div class="import-empty" role="status">
-            <p class="import-empty-title">Nothing to import</p>
+            <p class="import-empty-title">{t("import.nothingTitle")}</p>
             <p class="import-empty-text">{error()}</p>
           </div>
         </Match>
@@ -139,19 +135,19 @@ export function ImportDialog(props: { store: Store }) {
         <Match when={games().length === 0}>
           <div class="import-empty">
             <p class="import-empty-title">
-              {known() > 0 ? `All your ${label} games are already here` : `No ${label} games found`}
+              {known() > 0 ? t("import.allHere", { store: label }) : t("import.noneFound", { store: label })}
             </p>
             <p class="import-empty-text">
               {known() > 0
-                ? `${count(known(), "game")} from ${label} ${known() === 1 ? "is" : "are"} already in your library.`
-                : `Starex found no games installed with ${label} on this PC.`}
+                ? t(known() === 1 ? "import.alreadyOne" : "import.alreadyMany", { games: tn("count.game", known()), store: label })
+                : t("import.noneInstalled", { store: label })}
             </p>
           </div>
         </Match>
 
         <Match when={games().length > 0}>
           <Progress value={games().length > 0 ? finished() / games().length : 0} />
-          <div class="import-list" role="list" aria-label={`Games from ${label}`}>
+          <div class="import-list" role="list" aria-label={t("import.listLabel", { store: label })}>
             <For each={games()}>
               {(game, i) => (
                 <div
@@ -170,7 +166,7 @@ export function ImportDialog(props: { store: Store }) {
                     <span class="import-name">{game.name}</span>
                     <Show when={reasons()[i()]}>{(reason) => <span class="import-reason">{reason()}</span>}</Show>
                   </span>
-                  <span class="import-status" aria-label={states()[i()] ?? "waiting"}>
+                  <span class="import-status" aria-label={t(`import.state.${states()[i()] ?? "waiting"}` as const)}>
                     <Switch>
                       <Match when={states()[i()] === "adding"}>
                         <Spinner size={14} />
