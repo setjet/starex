@@ -1,14 +1,3 @@
-//! Game saves: finding where a game keeps them, backing them up and restoring them.
-//!
-//! Backups live in Starex's data folder, one folder per backup:
-//!
-//! ```text
-//! saves/<game-id>/<backup-id>/files/...        a copy of the save folder
-//! saves/<game-id>/<backup-id>/backup.json      what, when and why
-//! ```
-//!
-//! Restoring never loses data: the current saves are backed up first.
-
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -21,7 +10,6 @@ use walkdir::WalkDir;
 use crate::util::{normalize, now_secs, read_json, words, write_json_atomic};
 use crate::{Error, Result};
 
-/// How many backups Starex keeps per game. The oldest go first.
 pub const KEEP_BACKUPS: usize = 20;
 const META: &str = "backup.json";
 const FILES: &str = "files";
@@ -43,22 +31,18 @@ pub struct SaveBackup {
     pub reason: BackupReason,
     pub files: u64,
     pub bytes: u64,
-    /// Changes when any file's path, size or modification time changes.
     pub fingerprint: String,
 }
 
-/// A folder that probably holds a game's saves.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveLocation {
     pub path: PathBuf,
     pub files: u64,
     pub modified: Option<u64>,
-    /// Found through the save database rather than by name matching.
     pub from_database: bool,
 }
 
-/// Describes an existing folder as a save location.
 pub fn location(path: PathBuf, from_database: bool) -> SaveLocation {
     let (files, _, modified) = summarize(&path);
     SaveLocation {
@@ -69,7 +53,6 @@ pub fn location(path: PathBuf, from_database: bool) -> SaveLocation {
     }
 }
 
-/// Folder names that games use for saves inside their own folder.
 const IN_GAME_NAMES: &[&str] = &[
     "save",
     "saves",
@@ -81,10 +64,6 @@ const IN_GAME_NAMES: &[&str] = &[
     "userdata",
 ];
 
-/// Finds folders that look like `game_name`'s saves.
-///
-/// `roots` are the places games commonly save to on this system (Documents, Saved Games,
-/// AppData and so on); the caller supplies them so this stays testable.
 pub fn suggest_locations(game_name: &str, install_dir: &Path, roots: &[PathBuf]) -> Vec<SaveLocation> {
     let key = normalize(game_name);
     let name_words: Vec<String> = words(game_name).into_iter().filter(|w| w.len() > 2).collect();
@@ -105,7 +84,6 @@ pub fn suggest_locations(game_name: &str, install_dir: &Path, roots: &[PathBuf])
     };
 
     let mut found: Vec<PathBuf> = Vec::new();
-    // Up to two levels below each root: "Documents/My Games/<game>", "LocalLow/<studio>/<game>".
     for root in roots {
         for entry in WalkDir::new(root).min_depth(1).max_depth(2).into_iter().flatten() {
             if entry.file_type().is_dir() && matches(&entry.file_name().to_string_lossy()) {
@@ -113,7 +91,6 @@ pub fn suggest_locations(game_name: &str, install_dir: &Path, roots: &[PathBuf])
             }
         }
     }
-    // Save folders inside the game itself, e.g. "Saved/SaveGames" in Unreal Engine games.
     for entry in WalkDir::new(install_dir)
         .min_depth(1)
         .max_depth(3)
@@ -126,7 +103,6 @@ pub fn suggest_locations(game_name: &str, install_dir: &Path, roots: &[PathBuf])
         }
     }
 
-    // Keep the outermost of nested matches, then rank by how recently something was saved.
     found.sort();
     found.dedup();
     let outer: Vec<PathBuf> = found
@@ -152,7 +128,6 @@ pub fn suggest_locations(game_name: &str, install_dir: &Path, roots: &[PathBuf])
     locations
 }
 
-/// File count, total size and newest modification time under `dir`.
 fn summarize(dir: &Path) -> (u64, u64, Option<u64>) {
     let mut files = 0;
     let mut bytes = 0;
@@ -202,7 +177,6 @@ fn fingerprint(dir: &Path) -> Result<(String, u64, u64)> {
     Ok((format!("{:016x}", hasher.finish()), entries.len() as u64, bytes))
 }
 
-/// Lists a game's backups, newest first. Unreadable entries are skipped.
 pub fn list(backups: &Path) -> Vec<SaveBackup> {
     let Ok(entries) = fs::read_dir(backups) else {
         return Vec::new();
@@ -215,10 +189,6 @@ pub fn list(backups: &Path) -> Vec<SaveBackup> {
     list
 }
 
-/// Copies `save_dir` into a new backup under `backups`.
-///
-/// Returns `Ok(None)` when there is nothing new to keep: the folder is missing or empty, or
-/// nothing changed since the latest backup (unless `reason` is `Manual` or `BeforeRestore`).
 pub fn backup(save_dir: &Path, backups: &Path, reason: BackupReason) -> Result<Option<SaveBackup>> {
     if !save_dir.is_dir() {
         return Ok(None);
@@ -258,7 +228,6 @@ pub fn backup(save_dir: &Path, backups: &Path, reason: BackupReason) -> Result<O
     Ok(Some(record))
 }
 
-/// Puts a backup back into `save_dir`, after backing up what is there now.
 pub fn restore(backups: &Path, backup_id: &str, save_dir: &Path) -> Result<Option<SaveBackup>> {
     if backup_id.contains(['/', '\\']) || backup_id.contains("..") {
         return Err(Error::invalid("That backup does not exist."));
@@ -287,8 +256,6 @@ pub fn restore(backups: &Path, backup_id: &str, save_dir: &Path) -> Result<Optio
     Ok(safety)
 }
 
-/// Copies every backup that `dest` does not have yet into `dest` (a folder that OneDrive,
-/// Dropbox, Google Drive or Syncthing syncs), then keeps only the newest [`KEEP_BACKUPS`] there.
 pub fn mirror(backups: &Path, dest: &Path) -> Result<usize> {
     let mut copied = 0;
     for backup in list(backups) {
@@ -303,7 +270,6 @@ pub fn mirror(backups: &Path, dest: &Path) -> Result<usize> {
     Ok(copied)
 }
 
-/// A folder name made from a game's name that every file system accepts.
 pub fn folder_name(game_name: &str) -> String {
     let cleaned: String = game_name
         .chars()
@@ -320,7 +286,6 @@ pub fn folder_name(game_name: &str) -> String {
     if trimmed.is_empty() { "Game".to_owned() } else { trimmed }
 }
 
-/// Deletes all but the newest `keep` backups.
 pub fn prune(backups: &Path, keep: usize) {
     for old in list(backups).into_iter().skip(keep) {
         let _ = fs::remove_dir_all(backups.join(&old.id));
@@ -347,7 +312,6 @@ fn walk_error(e: walkdir::Error, fallback: &Path) -> Error {
     Error::io("read", &path, e.into())
 }
 
-/// Can files be created in `dir`? Games that save next to their own files need this.
 pub fn is_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".starex-write-test-{}", std::process::id()));
     match fs::write(&probe, b"") {
@@ -374,7 +338,7 @@ mod tests {
         fs::write(docs.join("Unrelated/file"), b"x").unwrap();
         fs::create_dir_all(game.join("Saved/SaveGames")).unwrap();
         fs::write(game.join("Saved/SaveGames/auto.sav"), b"x").unwrap();
-        fs::create_dir_all(game.join("saves")).unwrap(); // empty: not suggested
+        fs::create_dir_all(game.join("saves")).unwrap();
 
         let found = suggest_locations("Star Runner", &game, std::slice::from_ref(&docs));
         let paths: Vec<_> = found.iter().map(|l| l.path.clone()).collect();
