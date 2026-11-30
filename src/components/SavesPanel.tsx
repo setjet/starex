@@ -1,11 +1,11 @@
 import { createResource, Show } from "solid-js";
 import { api } from "../lib/api";
-import { count, timeAgo } from "../lib/format";
+import { timeAgo } from "../lib/format";
 import { backupSaves, savesVersion, setDialog } from "../lib/store";
 import type { Game } from "../lib/types";
 import { Button } from "./ui/Button";
+import { t, tn } from "../lib/i18n";
 
-/** Where the game saves, and its latest backup. */
 export function SavesPanel(props: { game: Game }) {
   const [backups] = createResource(
     () => [props.game.id, props.game.saveDir, savesVersion()] as const,
@@ -17,26 +17,24 @@ export function SavesPanel(props: { game: Game }) {
     <section class="panel" aria-labelledby="saves-title">
       <header class="panel-header-inline">
         <h2 id="saves-title" class="panel-eyebrow">
-          Saves
+          {t("savesPanel.title")}
         </h2>
         <Button variant="ghost" size="sm" onClick={() => setDialog({ type: "properties", id: props.game.id, tab: "saves" })}>
-          {props.game.saveDir ? "Change" : "Set up"}
+          {props.game.saveDir ? t("savesPanel.change") : t("savesPanel.setUp")}
         </Button>
       </header>
 
       <Show
         when={props.game.saveDir}
         fallback={
-          <p class="panel-note">
-            Tell Starex where this game saves, and it backs your progress up after every session.
-          </p>
+          <p class="panel-note">{t("savesPanel.empty")}</p>
         }
       >
         {(dir) => (
           <>
             <dl class="detail-list">
               <div>
-                <dt>Folder</dt>
+                <dt>{t("savesPanel.folder")}</dt>
                 <dd>
                   <button type="button" class="link-path" title={dir()} onClick={() => void api.reveal(props.game.id, "saves")}>
                     {dir()}
@@ -44,12 +42,12 @@ export function SavesPanel(props: { game: Game }) {
                 </dd>
               </div>
               <div>
-                <dt>Latest backup</dt>
+                <dt>{t("savesPanel.latest")}</dt>
                 <dd>
-                  <Show when={latest()} fallback={<span class="muted">None yet</span>}>
+                  <Show when={latest()} fallback={<span class="muted">{t("savesPanel.noneYet")}</span>}>
                     {(b) => (
                       <>
-                        {timeAgo(b().at)} · {count(b().files, "file")}
+                        {timeAgo(b().at)} · {tn("count.file", b().files)}
                       </>
                     )}
                   </Show>
@@ -57,14 +55,14 @@ export function SavesPanel(props: { game: Game }) {
               </div>
               <Show when={!props.game.backupSaves}>
                 <div>
-                  <dt>Automatic backups</dt>
-                  <dd class="muted">Off</dd>
+                  <dt>{t("savesPanel.automatic")}</dt>
+                  <dd class="muted">{t("savesPanel.off")}</dd>
                 </div>
               </Show>
             </dl>
             <div class="panel-actions">
               <Button size="sm" onClick={() => void backupSaves(props.game.id)}>
-                Back up now
+                {t("savesPanel.backUp")}
               </Button>
               <Button
                 size="sm"
@@ -72,7 +70,7 @@ export function SavesPanel(props: { game: Game }) {
                 disabled={!backups()?.length}
                 onClick={() => setDialog({ type: "saves", id: props.game.id })}
               >
-                Restore…
+                {t("savesPanel.restore")}
               </Button>
             </div>
           </>
