@@ -1,4 +1,4 @@
-import { ArrowUpRight, Blocks, Bug, Eye, EyeOff, FolderOpen, Gamepad2, Heart, Info, Lock, Palette, RefreshCw, ScrollText, Settings2, X } from "./icons";
+import { ArrowUpRight, Blocks, Bug, ChevronDown, Eye, EyeOff, FlaskConical, FolderOpen, Gamepad2, Heart, Info, Lock, Palette, RefreshCw, ScrollText, Settings2, X } from "./icons";
 import { createResource, createSignal, For, type JSX, Match, Show, Switch as SolidSwitch } from "solid-js";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl } from "../lib/api";
@@ -6,20 +6,25 @@ import { timeAgo } from "../lib/format";
 import { type SettingsSection, saveSettings, setBackdropImage, setDialog, store } from "../lib/store";
 import { ACCENT_ORDER, accentColor } from "../lib/theme";
 import type { Accent } from "../lib/types";
-import { checkForUpdates, updater } from "../lib/updater";
+import { setSplashReplay, setTestRequired } from "../lib/testing";
+import { toast } from "../lib/toast";
+import { checkForUpdates, clearSimulatedUpdate, downloadUpdate, simulateUpdate, updater } from "../lib/updater";
 import { versionLabel } from "../lib/version";
 import { StarMark } from "./StarMark";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Menu } from "./ui/Menu";
 import { Segmented, Switch } from "./ui/Switch";
+import { LANGUAGES, language, setLanguage, t } from "../lib/i18n";
 
-const sections: { id: SettingsSection; label: string; icon: () => JSX.Element }[] = [
-  { id: "general", label: "General", icon: () => <Settings2 /> },
-  { id: "appearance", label: "Appearance", icon: () => <Palette /> },
-  { id: "games", label: "Games", icon: () => <Gamepad2 /> },
-  { id: "integrations", label: "Integrations", icon: () => <Blocks /> },
-  { id: "updates", label: "Updates", icon: () => <RefreshCw /> },
-  { id: "about", label: "About", icon: () => <Info /> },
+const sections: { id: SettingsSection; icon: () => JSX.Element }[] = [
+  { id: "general", icon: () => <Settings2 /> },
+  { id: "appearance", icon: () => <Palette /> },
+  { id: "games", icon: () => <Gamepad2 /> },
+  { id: "integrations", icon: () => <Blocks /> },
+  { id: "updates", icon: () => <RefreshCw /> },
+  { id: "about", icon: () => <Info /> },
+  { id: "testing", icon: () => <FlaskConical /> },
 ];
 
 export function SettingsDialog(props: { section?: SettingsSection }) {
@@ -27,13 +32,13 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
   const s = () => store.settings;
 
   return (
-    <Dialog title="Settings" onClose={() => setDialog(null)} size="xl" bare class="settings">
-      <IconButton label="Close" size="sm" class="settings-close" onClick={() => setDialog(null)}>
+    <Dialog title={t("settings.title")} onClose={() => setDialog(null)} size="xl" bare class="settings">
+      <IconButton label={t("common.close")} size="sm" class="settings-close" onClick={() => setDialog(null)}>
         <X />
       </IconButton>
-      <nav class="settings-nav" aria-label="Settings sections">
-        <h2 class="settings-nav-title">Settings</h2>
-        <For each={sections}>
+      <nav class="settings-nav" aria-label={t("settings.sections")}>
+        <h2 class="settings-nav-title">{t("settings.title")}</h2>
+        <For each={sections.filter((item) => item.id !== "testing" || store.testBuild)}>
           {(item) => (
             <button
               type="button"
@@ -43,7 +48,7 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
               onClick={() => setSection(item.id)}
             >
               {item.icon()}
-              <span>{item.label}</span>
+              <span>{t(`settings.section.${item.id}` as const)}</span>
               <Show when={item.id === "updates" && updater.available()}>
                 <span class="settings-nav-dot" />
               </Show>
@@ -56,23 +61,24 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
         <div class="settings-panel-scroll">
           <SolidSwitch>
             <Match when={section() === "general"}>
-              <SettingsHeader title="General" />
-              <Group title="When a game starts">
-                <Row label="Starex window" description="What the launcher does while you play.">
+              <SettingsHeader title={t("settings.section.general")} />
+              <LanguageSetting />
+              <Group title={t("settings.whenGameStarts")}>
+                <Row label={t("settings.window.label")} description={t("settings.window.description")}>
                   <Segmented
-                    label="Starex window"
+                    label={t("settings.window.label")}
                     value={s().launchBehavior}
                     onChange={(v) => void saveSettings({ launchBehavior: v })}
                     options={[
-                      { value: "keepOpen", label: "Stay open" },
-                      { value: "minimize", label: "Minimize" },
-                      { value: "hide", label: "Hide" },
+                      { value: "keepOpen", label: t("settings.window.keepOpen") },
+                      { value: "minimize", label: t("settings.window.minimize") },
+                      { value: "hide", label: t("settings.window.hide") },
                     ]}
                   />
                 </Row>
                 <Switch
-                  label="Come back when the game closes"
-                  description="Restore the Starex window after a session ends."
+                  label={t("settings.comeBack.label")}
+                  description={t("settings.comeBack.description")}
                   checked={s().restoreOnExit}
                   disabled={s().launchBehavior === "keepOpen"}
                   onChange={(v) => void saveSettings({ restoreOnExit: v })}
@@ -82,51 +88,51 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
             </Match>
 
             <Match when={section() === "appearance"}>
-              <SettingsHeader title="Appearance" />
+              <SettingsHeader title={t("settings.section.appearance")} />
               <AppearanceSettings />
             </Match>
 
             <Match when={section() === "games"}>
-              <SettingsHeader title="Games" />
-              <Group title="Safety">
+              <SettingsHeader title={t("settings.section.games")} />
+              <Group title={t("settings.safety")}>
                 <Switch
-                  label="Scan new games for viruses"
-                  description="Your antivirus checks a game's programs and scripts before it is added. Takes seconds."
+                  label={t("settings.scan.label")}
+                  description={t("settings.scan.description")}
                   checked={s().scanNewGames}
                   onChange={(v) => void saveSettings({ scanNewGames: v })}
                 />
                 <Switch
-                  label="Check files before launching"
-                  description="Runs a quick check first and stops if required files are missing."
+                  label={t("settings.verify.label")}
+                  description={t("settings.verify.description")}
                   checked={s().verifyBeforeLaunch}
                   onChange={(v) => void saveSettings({ verifyBeforeLaunch: v })}
                 />
               </Group>
               <SaveSettings />
-              <Group title="Library">
+              <Group title={t("settings.library")}>
                 <Switch
-                  label="Import new games automatically"
-                  description="When Starex opens, games newly installed with Steam or Epic Games are added to your library. Games you remove stay removed."
+                  label={t("settings.autoImport.label")}
+                  description={t("settings.autoImport.description")}
                   checked={s().autoImportStores}
                   onChange={(v) => void saveSettings({ autoImportStores: v })}
                 />
-                <Row label="Sort games by" description="Favorites always come first.">
+                <Row label={t("settings.sort.label")} description={t("settings.sort.description")}>
                   <Segmented
-                    label="Sort games by"
+                    label={t("settings.sort.label")}
                     value={s().librarySort}
                     onChange={(v) => void saveSettings({ librarySort: v })}
                     options={[
-                      { value: "recent", label: "Recent" },
-                      { value: "name", label: "Name" },
-                      { value: "playtime", label: "Play time" },
+                      { value: "recent", label: t("settings.sort.recent") },
+                      { value: "name", label: t("settings.sort.name") },
+                      { value: "playtime", label: t("settings.sort.playtime") },
                     ]}
                   />
                 </Row>
               </Group>
-              <Group title="Discord">
+              <Group title={t("settings.discord")}>
                 <Switch
-                  label="Show what you're playing"
-                  description="Your Discord profile shows the game while you play, when Discord is open. You can turn it off per game in its Properties."
+                  label={t("settings.discord.label")}
+                  description={t("settings.discord.description")}
                   checked={s().discordPresence}
                   onChange={(v) => void saveSettings({ discordPresence: v })}
                 />
@@ -134,10 +140,10 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
               <Show when={store.hostOs && store.hostOs !== "windows"}>
                 <WineSetting />
               </Show>
-              <Group title="Storage">
-                <Row label="Data folder" description={store.dataDir}>
+              <Group title={t("settings.storage")}>
+                <Row label={t("settings.dataFolder")} description={store.dataDir}>
                   <Button icon={<FolderOpen />} onClick={() => void api.openDataDir()}>
-                    Open
+                    {t("common.open")}
                   </Button>
                 </Row>
               </Group>
@@ -145,10 +151,10 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
 
             <Match when={section() === "integrations"}>
               <div class="settings-heading">
-                <SettingsHeader title="Integrations" />
+                <SettingsHeader title={t("settings.section.integrations")} />
                 <p class="settings-subtitle">
                   <Lock />
-                  Keys stay on this device and are only sent to the service they belong to.
+                  {t("settings.integrations.note")}
                 </p>
               </div>
               <ArtworkSettings />
@@ -156,12 +162,23 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
             </Match>
 
             <Match when={section() === "updates"}>
-              <SettingsHeader title="Updates" />
+              <SettingsHeader title={t("settings.section.updates")} />
               <UpdateSettings />
             </Match>
 
             <Match when={section() === "about"}>
               <About />
+            </Match>
+
+            <Match when={section() === "testing" && store.testBuild}>
+              <div class="settings-heading">
+                <SettingsHeader title={t("settings.section.testing")} />
+                <p class="settings-subtitle">
+                  <FlaskConical />
+                  {t("settings.testing.note")}
+                </p>
+              </div>
+              <TestingSettings />
             </Match>
           </SolidSwitch>
         </div>
@@ -170,68 +187,60 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
   );
 }
 
-/** Backdrop, accent colour and motion. */
 function AppearanceSettings() {
   const s = () => store.settings;
   const chooseImage = async () => {
     const picked = await open({
-      title: "Choose a backdrop image",
-      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "avif"] }],
+      title: t("settings.backdropImage.title"),
+      filters: [{ name: t("settings.images"), extensions: ["png", "jpg", "jpeg", "webp", "gif", "avif"] }],
     });
     if (typeof picked === "string") await setBackdropImage(picked);
   };
-  const accentNames: Record<Accent, string> = {
-    blue: "Blue",
-    violet: "Violet",
-    pink: "Pink",
-    green: "Green",
-    orange: "Orange",
-    white: "White",
-  };
+  const accentName = (accent: Accent) => t(`settings.accent.${accent}` as const);
 
   return (
     <>
-      <Group title="Theme">
-        <Row label="Appearance" description="System follows your computer's light or dark setting.">
+      <Group title={t("settings.theme")}>
+        <Row label={t("settings.theme.label")} description={t("settings.theme.description")}>
           <Segmented
-            label="Theme"
+            label={t("settings.theme")}
             value={s().theme}
             onChange={(v) => void saveSettings({ theme: v })}
             options={[
-              { value: "system", label: "System" },
-              { value: "dark", label: "Dark" },
-              { value: "light", label: "Light" },
+              { value: "system", label: t("settings.theme.system") },
+              { value: "dark", label: t("settings.theme.dark") },
+              { value: "light", label: t("settings.theme.light") },
             ]}
           />
         </Row>
       </Group>
 
-      <Group title="Backdrop">
-        <Row label="Behind your library" description="Fills the window behind the library and game pages.">
+      <Group title={t("settings.backdrop")}>
+        <Row label={t("settings.backdrop.label")} description={t("settings.backdrop.description")}>
           <Segmented
-            label="Backdrop"
+            label={t("settings.backdrop")}
             value={s().backdrop}
             onChange={(v) => {
               if (v === "custom" && !s().backdropImage) void chooseImage();
               else void saveSettings({ backdrop: v });
             }}
             options={[
-              { value: "none", label: "None" },
-              { value: "aurora", label: "Aurora" },
-              { value: "game", label: "Game art" },
-              { value: "custom", label: "Image" },
+              { value: "none", label: t("settings.backdrop.none") },
+              { value: "aurora", label: t("settings.backdrop.aurora") },
+              { value: "game", label: t("settings.backdrop.game") },
+              { value: "custom", label: t("settings.backdrop.custom") },
             ]}
           />
         </Row>
         <Show when={s().backdrop === "custom"}>
-          <Row label="Image" description={s().backdropImage ? "Shown behind Starex, softly dimmed." : "No image chosen yet."}>
+          <Row label={t("settings.image.label")} description={s().backdropImage ? t("settings.image.chosen") : t("settings.image.none")}>
             <div class="input-row">
               <Show when={fileUrl(s().backdropImage)}>{(src) => <img class="backdrop-thumb" src={src()} alt="" />}</Show>
-              <Button onClick={() => void chooseImage()}>{s().backdropImage ? "Change…" : "Choose…"}</Button>
+              <Button onClick={() => void chooseImage()}>{s().backdropImage ? t("settings.change") : t("settings.choose")}</Button>
             </div>
           </Row>
         </Show>
-        <Row label="Strength" description="How strongly the backdrop shows through.">
+        <Row label={t("settings.strength.label")} description={t("settings.strength.description")}>
           <input
             class="slider"
             type="range"
@@ -240,15 +249,15 @@ function AppearanceSettings() {
             step="5"
             value={s().backdropStrength}
             disabled={s().backdrop === "none"}
-            aria-label="Backdrop strength"
+            aria-label={t("settings.strength.aria")}
             onChange={(e) => void saveSettings({ backdropStrength: Number(e.currentTarget.value) })}
           />
         </Row>
       </Group>
 
-      <Group title="Accent color">
-        <Row label="Play and highlights" description={accentNames[s().accent]}>
-          <div class="swatches" role="radiogroup" aria-label="Accent color">
+      <Group title={t("settings.accent")}>
+        <Row label={t("settings.accent.label")} description={accentName(s().accent)}>
+          <div class="swatches" role="radiogroup" aria-label={t("settings.accent")}>
             <For each={ACCENT_ORDER}>
               {(accent) => (
                 <button
@@ -256,7 +265,7 @@ function AppearanceSettings() {
                   role="radio"
                   class="swatch"
                   style={{ "--swatch": accentColor(accent) }}
-                  aria-label={accentNames[accent]}
+                  aria-label={accentName(accent)}
                   aria-checked={s().accent === accent}
                   data-active={s().accent === accent || undefined}
                   onClick={() => void saveSettings({ accent })}
@@ -267,21 +276,55 @@ function AppearanceSettings() {
         </Row>
       </Group>
 
-      <Group title="Motion">
+      <Group title={t("settings.motion")}>
         <Switch
-          label="Launch animation"
-          description="The welcome animation when Starex opens."
+          label={t("settings.launchAnimation.label")}
+          description={t("settings.launchAnimation.description")}
           checked={s().launchAnimation}
           onChange={(v) => void saveSettings({ launchAnimation: v })}
         />
         <Switch
-          label="Reduce motion"
-          description="Turns off transitions and animated effects."
+          label={t("settings.updateAnimation.label")}
+          description={t("settings.updateAnimation.description")}
+          checked={s().updateAnimation}
+          onChange={(v) => void saveSettings({ updateAnimation: v })}
+        />
+        <Switch
+          label={t("settings.reduceMotion.label")}
+          description={t("settings.reduceMotion.description")}
           checked={s().reduceMotion}
           onChange={(v) => void saveSettings({ reduceMotion: v })}
         />
       </Group>
     </>
+  );
+}
+
+function LanguageSetting() {
+  const current = () => LANGUAGES.find((l) => l.id === language()) ?? LANGUAGES[0]!;
+  return (
+    <Group title={t("settings.language.group")}>
+      <Row label={t("settings.language.label")} description={t("settings.language.description")}>
+        <Menu
+          items={() =>
+            LANGUAGES.map((l) => ({
+              label: l.name,
+              icon: l.id === language() ? <span class="menu-check" aria-hidden="true" /> : <span class="menu-icon-space" />,
+              onSelect: () => {
+                void setLanguage(l.id);
+                void saveSettings({ language: l.id });
+              },
+            }))
+          }
+          trigger={(p) => (
+            <Button {...p} aria-label={t("settings.language.label")}>
+              <span lang={current().tag}>{current().name}</span>
+              <ChevronDown />
+            </Button>
+          )}
+        />
+      </Row>
+    </Group>
   );
 }
 
@@ -314,32 +357,29 @@ function Row(props: { label: string; description?: JSX.Element; children: JSX.El
 
 function SaveSettings() {
   const chooseCloud = async () => {
-    const picked = await open({ directory: true, title: "Choose a synced folder for save backups" });
+    const picked = await open({ directory: true, title: t("settings.cloud.title") });
     if (typeof picked === "string") void saveSettings({ cloudBackupDir: picked });
   };
   return (
-    <Group title="Saves">
+    <Group title={t("settings.saves")}>
       <Switch
-        label="Find save folders automatically"
-        description="Uses the free Ludusavi database of save locations for 10,000+ games. Starex downloads it from GitHub and refreshes it weekly."
+        label={t("settings.saveDb.label")}
+        description={t("settings.saveDb.description")}
         checked={store.settings.saveDatabase}
         onChange={(v) => void saveSettings({ saveDatabase: v })}
       />
       <Row
-        label="Cloud backup folder"
-        description={
-          store.settings.cloudBackupDir ||
-          "Choose a folder that OneDrive, Dropbox, Google Drive or Syncthing syncs. Starex copies every save backup there."
-        }
+        label={t("settings.cloud.label")}
+        description={store.settings.cloudBackupDir || t("settings.cloud.description")}
       >
         <div class="input-row">
           <Show when={store.settings.cloudBackupDir}>
             <Button variant="ghost" onClick={() => void saveSettings({ cloudBackupDir: "" })}>
-              Stop
+              {t("settings.stop")}
             </Button>
           </Show>
           <Button icon={<FolderOpen />} onClick={() => void chooseCloud()}>
-            {store.settings.cloudBackupDir ? "Change" : "Choose"}
+            {store.settings.cloudBackupDir ? t("settings.changePlain") : t("settings.choosePlain")}
           </Button>
         </div>
       </Row>
@@ -347,30 +387,26 @@ function SaveSettings() {
   );
 }
 
-/** Linux and macOS: where Wine is, for running Windows games. */
 function WineSetting() {
   const [path, setPath] = createSignal(store.settings.winePath);
   const dirty = () => path().trim() !== store.settings.winePath;
   return (
-    <Group title="Windows games">
+    <Group title={t("settings.windowsGames")}>
       <div class="setting-stack">
         <div class="switch-copy">
           <span class="switch-label">Wine</span>
-          <span class="switch-description">
-            Starex runs Windows games through Wine. Leave this empty to use the Wine it finds, or enter the full path to
-            a specific one.
-          </span>
+          <span class="switch-description">{t("settings.wine.description")}</span>
         </div>
         <div class="input-row">
           <input
             class="input mono"
-            placeholder="Find automatically"
+            placeholder={t("settings.wine.placeholder")}
             value={path()}
             spellcheck={false}
             onInput={(e) => setPath(e.currentTarget.value)}
           />
           <Button variant="primary" disabled={!dirty()} onClick={() => void saveSettings({ winePath: path().trim() })}>
-            Save
+            {t("common.save")}
           </Button>
         </div>
       </div>
@@ -380,29 +416,28 @@ function WineSetting() {
 
 function SystemSettings() {
   const startLabel = () =>
-    store.hostOs === "macos" ? "Open at login" : store.hostOs === "linux" ? "Start when you sign in" : "Start with Windows";
+    store.hostOs === "macos" ? t("settings.start.macos") : store.hostOs === "linux" ? t("settings.start.linux") : t("settings.start.windows");
   return (
-    <Group title="Starting Starex">
+    <Group title={t("settings.startingStarex")}>
       <Switch
-        label="Keep Starex in the tray"
-        description="Closing the window leaves Starex running in the system tray, ready to start a game."
+        label={t("settings.tray.label")}
+        description={t("settings.tray.description")}
         checked={store.settings.closeToTray}
         onChange={(v) => void saveSettings({ closeToTray: v })}
       />
       <Switch
         label={startLabel()}
-        description="Starex opens quietly in the tray when you sign in."
+        description={t("settings.startWithSystem.description")}
         checked={store.settings.startWithSystem}
         onChange={(v) => void saveSettings({ startWithSystem: v })}
       />
-      <Row label="Shortcut to open Starex" description="Works from anywhere, even when Starex is in the tray.">
+      <Row label={t("settings.shortcut.label")} description={t("settings.shortcut.description")}>
         <ShortcutRecorder value={store.settings.globalShortcut} onChange={(v) => void saveSettings({ globalShortcut: v })} />
       </Row>
     </Group>
   );
 }
 
-/** Records a key combination: click, then press the keys. Backspace turns it off. */
 function ShortcutRecorder(props: { value: string; onChange: (value: string) => void }) {
   const [recording, setRecording] = createSignal(false);
   const keyName = (e: KeyboardEvent): string | null => {
@@ -435,10 +470,10 @@ function ShortcutRecorder(props: { value: string; onChange: (value: string) => v
       onClick={() => setRecording((v) => !v)}
       onKeyDown={onKey}
       onBlur={() => setRecording(false)}
-      aria-label={recording() ? "Press the new key combination" : `Shortcut: ${props.value || "off"}. Click to change.`}
+      aria-label={recording() ? t("settings.shortcut.recording") : t("settings.shortcut.aria", { value: props.value || t("settings.shortcut.offLower") })}
     >
-      <Show when={!recording()} fallback={<span class="shortcut-hint">Press keys…</span>}>
-        <Show when={props.value} fallback={<span class="shortcut-hint">Off</span>}>
+      <Show when={!recording()} fallback={<span class="shortcut-hint">{t("settings.shortcut.press")}</span>}>
+        <Show when={props.value} fallback={<span class="shortcut-hint">{t("settings.shortcut.off")}</span>}>
           <For each={props.value.split("+")}>{(part) => <kbd>{part}</kbd>}</For>
         </Show>
       </Show>
@@ -453,37 +488,34 @@ function ArtworkSettings() {
 
   return (
     <>
-      <Group title="Artwork · SteamGridDB">
+      <Group title={t("settings.artwork.group")}>
         <div class="setting-stack">
           <div class="switch-copy">
-            <span class="switch-label">API key</span>
-            <span class="switch-description">
-              Starex sends a game's name to SteamGridDB only when it looks for that game's artwork. The key stays in your
-              data folder.
-            </span>
+            <span class="switch-label">{t("settings.apiKey")}</span>
+            <span class="switch-description">{t("settings.artwork.description")}</span>
           </div>
           <div class="input-row">
             <input
               class="input mono"
               type={reveal() ? "text" : "password"}
-              placeholder="Paste your key"
+              placeholder={t("settings.pasteKey")}
               value={key()}
               spellcheck={false}
               autocomplete="off"
               onInput={(e) => setKey(e.currentTarget.value)}
             />
-            <Button variant="secondary" onClick={() => setReveal((v) => !v)} icon={reveal() ? <EyeOff /> : <Eye />} aria-label={reveal() ? "Hide key" : "Show key"} />
+            <Button variant="secondary" onClick={() => setReveal((v) => !v)} icon={reveal() ? <EyeOff /> : <Eye />} aria-label={reveal() ? t("settings.hideKey") : t("settings.showKey")} />
             <Button variant="primary" disabled={!dirty()} onClick={() => void saveSettings({ steamgriddbKey: key().trim() })}>
-              Save
+              {t("common.save")}
             </Button>
           </div>
           <button type="button" class="text-link" onClick={() => void api.openLink("https://www.steamgriddb.com/profile/preferences/api")}>
-            Get a free key at steamgriddb.com <ArrowUpRight />
+            {t("settings.getGridKey")} <ArrowUpRight />
           </button>
         </div>
         <Switch
-          label="Find artwork for new games"
-          description="Fills in banner, cover, logo and icon when you add a game."
+          label={t("settings.autoArtwork.label")}
+          description={t("settings.autoArtwork.description")}
           checked={store.settings.autoArtwork}
           disabled={!store.settings.steamgriddbKey}
           onChange={(v) => void saveSettings({ autoArtwork: v })}
@@ -496,24 +528,25 @@ function ArtworkSettings() {
 function UpdateSettings() {
   const status = () => updater.status();
   const line = () => {
-    if (store.testBuild) return "Updates are off in test builds, so this build is never replaced by a public release.";
+    if (store.testBuild) return t("settings.updates.testBuild");
+    const version = updater.available()?.version ?? "";
     switch (status()) {
       case "checking":
-        return "Checking for updates…";
+        return t("settings.updates.checking");
       case "upToDate":
-        return "Starex is up to date.";
+        return t("settings.updates.upToDate");
       case "available":
-        return updater.downloaded()
-          ? `Starex ${updater.available()?.version} is ready to install.`
-          : `Starex ${updater.available()?.version} is available.`;
+        return updater.downloaded() ? t("settings.updates.ready", { version }) : t("settings.updates.available", { version });
       case "downloading":
-        return `Downloading… ${Math.round(updater.progress() * 100)}%`;
+        return t("settings.updates.downloading", { n: Math.round(updater.progress() * 100) });
       case "installing":
-        return "Installing…";
+        return t("settings.updates.installing");
       case "error":
-        return updater.error() || "Could not check for updates.";
+        return updater.error() || t("settings.updates.checkFailed");
       default:
-        return updater.lastChecked() ? `Last checked ${timeAgo(updater.lastChecked()! / 1000)}.` : "Not checked yet.";
+        return updater.lastChecked()
+          ? t("settings.updates.lastChecked", { when: timeAgo(updater.lastChecked()! / 1000) })
+          : t("settings.updates.notChecked");
     }
   };
 
@@ -521,7 +554,7 @@ function UpdateSettings() {
     <>
       <div class="update-hero">
         <div class="update-hero-copy">
-          <span class="update-version">Starex {versionLabel()}</span>
+          <span class="update-version">{t("settings.updates.version", { version: versionLabel() })}</span>
           <span class="update-status" data-status={status()}>
             {line()}
           </span>
@@ -530,30 +563,98 @@ function UpdateSettings() {
           when={status() === "available"}
           fallback={
             <Show when={!store.testBuild}>
-              <Button icon={<RefreshCw />} loading={status() === "checking"} onClick={() => void checkForUpdates(true)}>
-                Check now
+              <Button icon={<RefreshCw />} loading={status() === "checking"} onClick={() => void checkForUpdates(true, store.settings.autoDownloadUpdates)}>
+                {t("settings.updates.checkNow")}
               </Button>
             </Show>
           }
         >
           <Button variant="primary" onClick={() => setDialog({ type: "update" })}>
-            View update
+            {t("settings.updates.view")}
           </Button>
         </Show>
       </div>
-      <Group title="Options">
+      <Group title={t("settings.updates.options")}>
         <Switch
-          label="Automatically download updates"
-          description="Download new versions when they become available"
+          label={t("settings.updates.auto.label")}
+          description={t("settings.updates.auto.description")}
           checked={store.settings.autoDownloadUpdates}
-          onChange={(v) => void saveSettings({ autoDownloadUpdates: v })}
+          onChange={(v) => {
+            void saveSettings({ autoDownloadUpdates: v });
+            if (v) void downloadUpdate();
+          }}
         />
       </Group>
-      <Group title="Release notes">
-        <Row label="Changelog" description="Everything that changed in each version.">
+      <Group title={t("settings.updates.notes")}>
+        <Row label={t("settings.updates.changelog")} description={t("settings.updates.changelogDescription")}>
           <Button icon={<ScrollText />} onClick={() => setDialog({ type: "changelog" })}>
-            Open
+            {t("common.open")}
           </Button>
+        </Row>
+      </Group>
+    </>
+  );
+}
+
+function TestingSettings() {
+  const showUpdate = (options: { ready?: boolean; fail?: boolean }) => {
+    simulateUpdate(options);
+    setDialog({ type: "update" });
+  };
+  const showRequired = (updateReady: boolean) => {
+    setDialog(null);
+    setTestRequired({
+      message: t("settings.testing.requiredMessage"),
+      updateReady,
+    });
+  };
+  const showToasts = () => {
+    toast(t("settings.testing.toastSuccess"), { tone: "success", detail: t("settings.testing.toastSuccessDetail") });
+    toast(t("settings.testing.toastPlain"));
+    toast(t("settings.testing.toastWarning"), { tone: "warning", detail: t("settings.testing.toastWarningDetail") });
+    toast(t("settings.testing.toastError"), { tone: "danger", detail: t("settings.testing.toastErrorDetail") });
+  };
+
+  return (
+    <>
+      <Group title={t("settings.testing.updates")}>
+        <Row label={t("settings.testing.available.label")} description={t("settings.testing.available.description")}>
+          <Button onClick={() => showUpdate({})}>{t("common.show")}</Button>
+        </Row>
+        <Row label={t("settings.testing.downloaded.label")} description={t("settings.testing.downloaded.description")}>
+          <Button onClick={() => showUpdate({ ready: true })}>{t("common.show")}</Button>
+        </Row>
+        <Row label={t("settings.testing.fails.label")} description={t("settings.testing.fails.description")}>
+          <Button onClick={() => showUpdate({ fail: true })}>{t("common.show")}</Button>
+        </Row>
+        <Show when={updater.simulated()}>
+          <Row label={t("settings.testing.pretend.label")} description={t("settings.testing.pretend.description")}>
+            <Button variant="ghost" onClick={clearSimulatedUpdate}>
+              {t("settings.testing.clear")}
+            </Button>
+          </Row>
+        </Show>
+      </Group>
+      <Group title={t("settings.testing.required")}>
+        <Row label={t("settings.testing.requiredReady.label")} description={t("settings.testing.requiredReady.description")}>
+          <Button onClick={() => showRequired(true)}>{t("common.show")}</Button>
+        </Row>
+        <Row label={t("settings.testing.offline.label")} description={t("settings.testing.offline.description")}>
+          <Button onClick={() => showRequired(false)}>{t("common.show")}</Button>
+        </Row>
+      </Group>
+      <Group title={t("settings.testing.popups")}>
+        <Row label={t("settings.testing.welcome.label")} description={t("settings.testing.welcome.description")}>
+          <Button onClick={() => setDialog({ type: "welcome" })}>{t("common.show")}</Button>
+        </Row>
+        <Row label={t("settings.testing.whatsNew.label")} description={t("settings.testing.whatsNew.description")}>
+          <Button onClick={() => setDialog({ type: "changelog" })}>{t("common.show")}</Button>
+        </Row>
+        <Row label={t("settings.testing.loader.label")} description={t("settings.testing.loader.description")}>
+          <Button onClick={() => setSplashReplay((n) => n + 1)}>{t("settings.testing.play")}</Button>
+        </Row>
+        <Row label={t("settings.testing.messages.label")} description={t("settings.testing.messages.description")}>
+          <Button onClick={showToasts}>{t("common.show")}</Button>
         </Row>
       </Group>
     </>
@@ -577,41 +678,37 @@ function About() {
           <h2 class="about-name">
             Starex
             <Show when={store.testBuild}>
-              <span class="about-test-badge">Test build</span>
+              <span class="about-test-badge">{t("settings.about.testBadge")}</span>
             </Show>
           </h2>
-          <p class="about-tagline">A fast launcher for games on your drive.</p>
+          <p class="about-tagline">{t("settings.about.tagline")}</p>
         </div>
       </header>
 
       <Show when={store.testBuild}>
         {(build) => (
-          <p class="about-test-note">
-            This is private test build {build()}, made to try new features before they are released. It is not an
-            official release and not meant for public use. It keeps its own library and settings, separate from Starex,
-            and never updates itself.
-          </p>
+          <p class="about-test-note">{t("settings.about.testNote", { build: build() })}</p>
         )}
       </Show>
 
       <dl class="about-details setting-card">
         <div class="about-row">
-          <dt>Version</dt>
+          <dt>{t("settings.about.version")}</dt>
           <dd>{versionLabel()}</dd>
         </div>
         <div class="about-row">
-          <dt>Platform</dt>
+          <dt>{t("settings.about.platform")}</dt>
           <dd>{platform()}</dd>
         </div>
         <div class="about-row">
-          <dt>License</dt>
+          <dt>{t("settings.about.license")}</dt>
           <dd>PolyForm Strict</dd>
         </div>
       </dl>
 
       <div class="about-actions">
         <Button icon={<Bug />} onClick={() => void api.openLink(`${store.repository}/issues/new/choose`)}>
-          Report an issue
+          {t("settings.about.report")}
         </Button>
       </div>
 
@@ -622,18 +719,17 @@ function About() {
 
 const CREATOR = "inthecayenne";
 
-/** "Made with ♥ by" and a pill with the creator's X profile. */
 function CreatorCredit() {
   const [avatarFailed, setAvatarFailed] = createSignal(false);
   return (
     <div class="about-credit">
       <span class="about-credit-text">
-        Made with <Heart class="about-credit-heart" aria-label="love" /> by
+        {t("settings.about.madeWith")} <Heart class="about-credit-heart" aria-label={t("settings.about.love")} /> {t("settings.about.by")}
       </span>
       <button
         type="button"
         class="creator-pill"
-        title={`@${CREATOR} on X`}
+        title={t("settings.about.onX", { name: CREATOR })}
         onClick={() => void api.openLink(`https://x.com/${CREATOR}`)}
       >
         <Show when={!avatarFailed()} fallback={<span class="creator-avatar creator-avatar-fallback">{CREATOR[0]?.toUpperCase()}</span>}>
@@ -651,7 +747,6 @@ function CreatorCredit() {
   );
 }
 
-/** A Steam Web API key and Steam ID, for achievements in Steam games. */
 function SteamSettings() {
   const [key, setKey] = createSignal(store.settings.steamApiKey);
   const [steamId, setSteamId] = createSignal(store.settings.steamId);
@@ -660,24 +755,20 @@ function SteamSettings() {
   const dirty = () => key().trim() !== store.settings.steamApiKey || steamId().trim() !== store.settings.steamId;
   const placeholder = () => {
     const found = account();
-    return found ? `${found.steamId} (${found.name || "found in Steam"})` : "Steam ID (SteamID64)";
+    return found ? `${found.steamId} (${found.name || t("settings.steam.foundInSteam")})` : t("settings.steam.idPlaceholder");
   };
   return (
-    <Group title="Achievements · Steam">
+    <Group title={t("settings.steam.group")}>
       <div class="setting-stack">
         <div class="switch-copy">
-          <span class="switch-label">Web API key and Steam ID</span>
-          <span class="switch-description">
-            Shows your achievements on each Steam game's page. The key is free, and your Steam profile's game details
-            must be public. Starex finds your Steam ID from the Steam app when it is installed. News for Steam games
-            needs neither.
-          </span>
+          <span class="switch-label">{t("settings.steam.label")}</span>
+          <span class="switch-description">{t("settings.steam.description")}</span>
         </div>
         <div class="input-row">
           <input
             class="input mono"
             type={reveal() ? "text" : "password"}
-            placeholder="Steam Web API key"
+            placeholder={t("settings.steam.keyPlaceholder")}
             value={key()}
             spellcheck={false}
             autocomplete="off"
@@ -687,7 +778,7 @@ function SteamSettings() {
             variant="secondary"
             onClick={() => setReveal((v) => !v)}
             icon={reveal() ? <EyeOff /> : <Eye />}
-            aria-label={reveal() ? "Hide key" : "Show key"}
+            aria-label={reveal() ? t("settings.hideKey") : t("settings.showKey")}
           />
         </div>
         <div class="input-row">
@@ -704,11 +795,11 @@ function SteamSettings() {
             disabled={!dirty()}
             onClick={() => void saveSettings({ steamApiKey: key().trim(), steamId: steamId().trim() })}
           >
-            Save
+            {t("common.save")}
           </Button>
         </div>
         <button type="button" class="text-link" onClick={() => void api.openLink("https://steamcommunity.com/dev/apikey")}>
-          Get a Steam Web API key <ArrowUpRight />
+          {t("settings.steam.getKey")} <ArrowUpRight />
         </button>
       </div>
     </Group>
