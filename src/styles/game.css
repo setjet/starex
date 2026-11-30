@@ -1,18 +1,13 @@
-/* Game page: a full-bleed hero with the game's art, then the details. */
-
 .game {
   min-height: 100%;
   padding-bottom: var(--sx-space-10);
 }
-
-/* Hero ---------------------------------------------------------------------------------------- */
 
 .hero {
   position: relative;
   display: flex;
   align-items: flex-end;
   height: clamp(380px, 58vh, 620px);
-  /* The art runs on below the hero, behind the first cards, so it can finish fading there. */
   --hero-bleed: 200px;
   overflow-x: clip;
   isolation: isolate;
@@ -22,8 +17,6 @@
   position: absolute;
   z-index: -2;
   inset: 0 0 calc(var(--hero-bleed) * -1);
-  /* Fades out over the bleed, so no edge shows in any appearance (with a backdrop, the blur
-     adds no colour wash). */
   mask-image: linear-gradient(180deg, #000 calc(100% - var(--hero-bleed)), transparent);
   animation: hero-art-in 900ms var(--sx-ease-panel) both;
 }
@@ -50,8 +43,6 @@
   transform: scale(1);
 }
 
-/* The art blurs and washes into the page towards the bottom (ProgressiveBlur). With a backdrop
-   the page card is frosted glass, so the wash stays clear and only the blur remains. */
 .hero {
   --sx-hero-blend: var(--sx-bg-canvas);
 }
@@ -60,8 +51,6 @@
   --sx-hero-blend: transparent;
 }
 
-/* Below the banner, a mirrored copy carries the art on seamlessly into the bleed, where the
-   blur and the fade take it out. */
 .hero-image-mirror {
   position: absolute;
   top: calc(100% - var(--hero-bleed));
@@ -74,7 +63,6 @@
 }
 
 .hero-content {
-  /* White on the art in every theme (the dark palette applies here, see tokens.css). */
   color: var(--sx-text-primary);
   display: grid;
   justify-items: start;
@@ -163,7 +151,6 @@
   border-radius: var(--sx-radius-pill);
 }
 
-/* The Play button: the one action this page exists for. */
 .play-btn {
   position: relative;
   display: inline-flex;
@@ -222,7 +209,6 @@
   opacity: 0.9;
 }
 
-/* A launcher's game that was uninstalled there: a quiet, unclickable pill instead of Play. */
 .play-btn.is-unavailable {
   background: var(--sx-glass);
   color: var(--sx-text-muted);
@@ -257,16 +243,11 @@
   font-weight: var(--sx-weight-medium);
 }
 
-/* Body ---------------------------------------------------------------------------------------- */
-
-/* Rows that are balanced by design: play time and game files span the width, then saves and
-   launch share a row and stretch to the same height. */
 .game-body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: var(--sx-space-5);
-  /* Sits above the hero art that runs on behind it. */
   position: relative;
   padding: var(--sx-space-2) var(--sx-space-10) 0;
   animation: page-enter var(--sx-duration-hero) var(--sx-ease-panel) 140ms both;
@@ -304,7 +285,6 @@
 }
 
 .stats-strip .stat-grid {
-  /* One row, as many columns as there are facts (Steam games add "Last 2 weeks"). */
   grid-template-columns: none;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
@@ -369,7 +349,6 @@
   text-transform: uppercase;
 }
 
-/* Where a number comes from, when it is not Starex's own count ("Steam"). */
 .stat-source {
   margin-left: var(--sx-space-2);
   border-radius: var(--sx-radius-pill);
@@ -386,8 +365,6 @@
   gap: var(--sx-space-2);
   padding-top: var(--sx-space-1);
 }
-
-/* Task progress */
 
 .task {
   display: grid;
@@ -412,8 +389,6 @@
   font-size: var(--sx-text-sm);
   font-variant-numeric: tabular-nums;
 }
-
-/* Checks */
 
 .checks {
   display: grid;
@@ -503,8 +478,6 @@
   user-select: text;
 }
 
-/* Baseline */
-
 .baseline {
   display: flex;
   align-items: flex-start;
@@ -564,8 +537,6 @@
   font-size: var(--sx-text-sm);
 }
 
-/* Mods */
-
 .panel.panel-mods {
   grid-column: 1 / -1;
 }
@@ -585,7 +556,6 @@
   opacity: 0.55;
 }
 
-/* No mods yet: one quiet invitation that opens the file picker. */
 .mods-empty {
   display: grid;
   justify-items: center;
@@ -644,7 +614,6 @@
   opacity: 0.6;
 }
 
-/* The game has anti-cheat: one calm line above the mods. */
 .mods-alert {
   display: flex;
   align-items: flex-start;
@@ -665,7 +634,6 @@
   color: var(--sx-warning);
 }
 
-/* The list, in load order: a later mod wins the files it shares with earlier ones. */
 .mod-list {
   display: grid;
   overflow: hidden;
@@ -772,8 +740,6 @@
   }
 }
 
-/* Stats */
-
 .stat-big {
   margin-top: calc(var(--sx-space-2) * -1);
   font-size: var(--sx-text-display);
@@ -836,8 +802,6 @@
   text-underline-offset: 3px;
 }
 
-/* Check result: one line, details on request */
-
 .check-result {
   display: grid;
   gap: var(--sx-space-2-5);
@@ -875,8 +839,6 @@
   background: var(--sx-hover);
   color: var(--sx-text-primary);
 }
-
-/* Play with a launch profile picker ------------------------------------------------------------- */
 
 .play-group {
   display: inline-flex;
@@ -916,8 +878,6 @@
     background: var(--sx-play-hover);
   }
 }
-
-/* Activity -------------------------------------------------------------------------------------- */
 
 .panel.activity {
   grid-column: 1 / -1;
@@ -1066,8 +1026,6 @@
 .activity-session:last-child {
   border-bottom: 0;
 }
-
-/* Local status (beside Play) ----------------------------------------------------------------------- */
 
 .local-status {
   display: inline-flex;
