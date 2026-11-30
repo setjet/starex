@@ -1,5 +1,3 @@
-/* Add game: import from a launcher, or add a game folder ------------------------------------------ */
-
 .add-choices {
   display: grid;
   gap: var(--sx-space-2);
@@ -45,7 +43,6 @@
   color: var(--sx-text-secondary);
 }
 
-/* Steam's and Epic's logos stand on their own: no tile behind them. */
 .add-choice-mark[data-logo] {
   background: none;
 }
@@ -57,9 +54,19 @@
   user-select: none;
 }
 
-/* Epic's shield is near-black, like the card: a hairline edge keeps its shape visible. */
 .add-choice-logo[data-dark] {
   filter: drop-shadow(0 0 0.6px rgba(255, 255, 255, 0.55));
+}
+
+.add-choice-mark[data-logo] .add-choice-github {
+  width: 30px;
+  height: 30px;
+  color: var(--sx-text-primary);
+}
+
+.add-choice-title .badge {
+  margin-left: var(--sx-space-2);
+  vertical-align: 1px;
 }
 
 .add-choice-copy {
@@ -93,8 +100,6 @@
   transform: translateX(2px);
 }
 
-/* Import from a launcher: a quiet list that fills in as each game is added ----------------------- */
-
 .import-list {
   display: grid;
   max-height: min(360px, 46vh);
@@ -115,7 +120,6 @@
   border-top: 1px solid var(--sx-border);
 }
 
-/* Games still waiting their turn stay faint until they are added. */
 .import-row[data-state="waiting"] .import-copy,
 .import-row[data-state="waiting"] .import-art {
   opacity: 0.4;
@@ -214,8 +218,6 @@
   color: var(--sx-text-muted);
   line-height: 20px;
 }
-
-/* Quick search (Ctrl+K) ------------------------------------------------------------------------- */
 
 .dialog-overlay:has(.palette) {
   place-items: start center;
@@ -356,8 +358,6 @@
   font: inherit;
   box-shadow: 0 0 0 1px var(--sx-border-strong) inset;
 }
-
-/* Steam: achievements and news on a game's page ---------------------------------------------- */
 
 .panel.achievements,
 .panel.news {
