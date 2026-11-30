@@ -5,9 +5,10 @@ import type { Game } from "../lib/types";
 import { GameIcon } from "./GameArt";
 import { Gamepad2, LayoutGrid, Plus, Search, Settings } from "./icons";
 import { Dialog } from "./ui/Dialog";
+import { t } from "../lib/i18n";
 
 interface Action {
-  label: string;
+  label: () => string;
   icon: () => JSX.Element;
   run: () => void;
 }
@@ -16,37 +17,35 @@ type Item = { kind: "game"; game: Game } | { kind: "action"; action: Action };
 
 const actions: Action[] = [
   {
-    label: "Go to Library",
+    label: () => t("palette.library"),
     icon: () => <LayoutGrid />,
     run: () => {
       setDialog(null);
       select(null);
     },
   },
-  { label: "Add a game", icon: () => <Plus />, run: () => setDialog({ type: "add" }) },
+  { label: () => t("palette.add"), icon: () => <Plus />, run: () => setDialog({ type: "add" }) },
   {
-    label: "Big Picture mode",
+    label: () => t("palette.bigPicture"),
     icon: () => <Gamepad2 />,
     run: () => {
       setDialog(null);
       setBigPicture(true);
     },
   },
-  { label: "Settings", icon: () => <Settings />, run: () => setDialog({ type: "settings" }) },
+  { label: () => t("palette.settings"), icon: () => <Settings />, run: () => setDialog({ type: "settings" }) },
 ];
 
-/** How well `text` matches `query`: higher is better, -1 is no match. Whole words beat letters in order. */
 function score(text: string, query: string): number {
-  const t = text.toLowerCase();
-  const at = t.indexOf(query);
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(query);
   if (at === 0) return 300;
-  if (at > 0) return (/\s/.test(t[at - 1] ?? "") ? 200 : 100) - at;
+  if (at > 0) return (/\s/.test(lower[at - 1] ?? "") ? 200 : 100) - at;
   let i = 0;
-  for (const c of t) if (c === query[i]) i++;
+  for (const c of lower) if (c === query[i]) i++;
   return i === query.length ? 10 : -1;
 }
 
-/** Ctrl+K: jump to any game or action by typing. */
 export function CommandPalette() {
   let list: HTMLDivElement | undefined;
   const [q, setQ] = createSignal("");
@@ -65,7 +64,7 @@ export function CommandPalette() {
           .filter((g) => !g.hidden)
           .sort((a, b) => (lastPlayedOf(b) ?? b.addedAt) - (lastPlayedOf(a) ?? a.addedAt))
           .slice(0, 5);
-    const matched = query ? actions.filter((a) => score(a.label, query) >= 0) : actions;
+    const matched = query ? actions.filter((a) => score(a.label(), query) >= 0) : actions;
     return [
       ...games.map((game): Item => ({ kind: "game", game })),
       ...matched.map((action): Item => ({ kind: "action", action })),
@@ -105,31 +104,31 @@ export function CommandPalette() {
   };
 
   return (
-    <Dialog title="Search" onClose={() => setDialog(null)} size="md" bare class="palette">
+    <Dialog title={t("palette.title")} onClose={() => setDialog(null)} size="md" bare class="palette">
       <div class="palette-search">
         <Search />
         <input
           class="palette-input"
-          placeholder="Search games and actions"
+          placeholder={t("palette.placeholder")}
           value={q()}
           spellcheck={false}
           autocomplete="off"
           onInput={(e) => setQ(e.currentTarget.value)}
           onKeyDown={onKey}
-          aria-label="Search games and actions"
+          aria-label={t("palette.placeholder")}
           data-autofocus
         />
       </div>
-      <div class="palette-list" ref={list} role="listbox" aria-label="Results">
-        <Show when={items().length > 0} fallback={<p class="palette-empty">Nothing matches "{q()}".</p>}>
+      <div class="palette-list" ref={list} role="listbox" aria-label={t("palette.results")}>
+        <Show when={items().length > 0} fallback={<p class="palette-empty">{t("palette.nothing", { query: q() })}</p>}>
           <For each={items()}>
             {(item, i) => (
               <>
                 <Show when={i() === 0 && item.kind === "game"}>
-                  <p class="palette-group">{q().trim() ? "Games" : "Recent"}</p>
+                  <p class="palette-group">{q().trim() ? t("palette.games") : t("palette.recent")}</p>
                 </Show>
                 <Show when={i() === gameCount() && item.kind === "action"}>
-                  <p class="palette-group">Actions</p>
+                  <p class="palette-group">{t("palette.actions")}</p>
                 </Show>
                 <button
                   type="button"
@@ -147,22 +146,23 @@ export function CommandPalette() {
                     {(game) => <GameIcon game={game()} size={28} />}
                   </Show>
                   <span class="palette-item-copy">
-                    <span class="palette-item-name">{item.kind === "game" ? item.game.name : item.action.label}</span>
+                    <span class="palette-item-name">{item.kind === "game" ? item.game.name : item.action.label()}</span>
                     <Show when={item.kind === "game" && item.game}>
                       {(game) => (
                         <span class="palette-item-detail">
                           {store.running[game().id]
-                            ? "Playing now"
+                            ? t("library.playingNow")
                             : lastPlayedOf(game())
-                              ? `Played ${timeAgo(lastPlayedOf(game()) ?? 0)}`
-                              : "Never played"}
+                              ? t("library.played", { when: timeAgo(lastPlayedOf(game()) ?? 0) })
+                              : t("library.neverPlayed")}
                         </span>
                       )}
                     </Show>
                   </span>
                   <Show when={item.kind === "game"}>
                     <span class="palette-item-hint">
-                      <kbd>Ctrl Enter</kbd>Play
+                      <kbd>Ctrl Enter</kbd>
+                      {t("palette.play")}
                     </span>
                   </Show>
                 </button>
@@ -173,16 +173,20 @@ export function CommandPalette() {
       </div>
       <footer class="palette-footer">
         <span>
-          <kbd>↑↓</kbd>Move
+          <kbd>↑↓</kbd>
+          {t("palette.move")}
         </span>
         <span>
-          <kbd>Enter</kbd>Open
+          <kbd>Enter</kbd>
+          {t("palette.open")}
         </span>
         <span>
-          <kbd>Ctrl Enter</kbd>Play
+          <kbd>Ctrl Enter</kbd>
+          {t("palette.play")}
         </span>
         <span>
-          <kbd>Esc</kbd>Close
+          <kbd>Esc</kbd>
+          {t("palette.close")}
         </span>
       </footer>
     </Dialog>
