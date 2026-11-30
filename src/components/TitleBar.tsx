@@ -1,14 +1,26 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ArrowDownToLine } from "./icons";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
-import { setDialog } from "../lib/store";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { beam } from "../lib/beam";
+import { dialog, setDialog } from "../lib/store";
 import { updater } from "../lib/updater";
 import { StarMark } from "./StarMark";
+import { t } from "../lib/i18n";
 
-/** The window's own title bar: drag area, update notice and window controls. */
 export function TitleBar() {
   const win = getCurrentWindow();
   const [maximized, setMaximized] = createSignal(false);
+  let updateButton: HTMLButtonElement | undefined;
+
+  createEffect(
+    on(
+      updater.downloaded,
+      (ready, before) => {
+        if (ready && before === false && !dialog() && updateButton) void beam(updateButton, "in");
+      },
+      { defer: true },
+    ),
+  );
 
   onMount(async () => {
     setMaximized(await win.isMaximized());
@@ -27,14 +39,14 @@ export function TitleBar() {
       <div class="titlebar-spacer" data-tauri-drag-region />
       <Show when={updater.available()}>
         {(update) => (
-          <button type="button" class="titlebar-update" onClick={() => setDialog({ type: "update" })}>
+          <button type="button" class="titlebar-update" ref={updateButton} onClick={() => setDialog({ type: "update" })}>
             <ArrowDownToLine />
-            <span>Update to {update().version}</span>
+            <span>{t("titlebar.updateTo", { version: update().version })}</span>
           </button>
         )}
       </Show>
       <div class="window-controls">
-        <button type="button" class="window-control" aria-label="Minimize" onClick={() => void win.minimize()}>
+        <button type="button" class="window-control" aria-label={t("titlebar.minimize")} onClick={() => void win.minimize()}>
           <svg viewBox="0 0 10 10" aria-hidden="true">
             <path d="M1 5h8" />
           </svg>
@@ -42,7 +54,7 @@ export function TitleBar() {
         <button
           type="button"
           class="window-control"
-          aria-label={maximized() ? "Restore" : "Maximize"}
+          aria-label={maximized() ? t("titlebar.restore") : t("titlebar.maximize")}
           onClick={() => void win.toggleMaximize()}
         >
           <Show
@@ -59,7 +71,7 @@ export function TitleBar() {
             </svg>
           </Show>
         </button>
-        <button type="button" class="window-control window-close" aria-label="Close" onClick={() => void win.close()}>
+        <button type="button" class="window-control window-close" aria-label={t("common.close")} onClick={() => void win.close()}>
           <svg viewBox="0 0 10 10" aria-hidden="true">
             <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
           </svg>
