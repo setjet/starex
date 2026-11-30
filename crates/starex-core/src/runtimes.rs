@@ -1,10 +1,3 @@
-//! Finds the system runtimes a Windows game needs (Visual C++, legacy DirectX, .NET) and
-//! whether this computer has them, so a missing one is installed before the game crashes.
-//!
-//! The check reads which DLLs the game's programs import, then looks for each DLL next to the
-//! game and in Windows' system folder. It also finds the matching installer in the game's own
-//! redistributables folder (`_CommonRedist` and similar), when the game ships one.
-
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -15,15 +8,11 @@ use crate::pe::{self, Arch};
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Runtime {
-    /// Stable id, e.g. `vc2015-x64`, `directx`, `dotnet-8`.
     pub id: String,
     pub name: String,
-    /// DLLs the game imports that this runtime provides and that were not found.
     pub missing: Vec<String>,
     pub installed: bool,
-    /// An installer for this runtime inside the game folder.
     pub installer: Option<PathBuf>,
-    /// Microsoft's official download page or installer.
     pub download: Option<String>,
 }
 
@@ -119,7 +108,6 @@ fn download_for(key: &str, arch: Arch) -> Option<String> {
     })
 }
 
-/// Where Windows keeps system DLLs for programs built for `arch`.
 fn system_dir(arch: Arch) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
     match arch {
@@ -130,7 +118,6 @@ fn system_dir(arch: Arch) -> Option<PathBuf> {
     }
 }
 
-/// The runtimes `exe` needs on this computer. Empty on Linux and macOS, where Wine brings its own.
 pub fn check(exe: &Path, install_dir: &Path) -> Vec<Runtime> {
     if !cfg!(windows) || exe.is_dir() {
         return Vec::new();
@@ -138,7 +125,6 @@ pub fn check(exe: &Path, install_dir: &Path) -> Vec<Runtime> {
     check_with(exe, install_dir, &system_dir, &dotnet_installed)
 }
 
-/// The check, with the system lookups passed in so it can be tested anywhere.
 pub(crate) fn check_with(
     exe: &Path,
     search_root: &Path,
@@ -151,7 +137,6 @@ pub(crate) fn check_with(
     let arch = info.arch;
     let exe_dir = exe.parent().unwrap_or(Path::new("."));
 
-    // The program and the libraries next to it.
     let mut binaries = vec![exe.to_path_buf()];
     if let Ok(entries) = std::fs::read_dir(exe_dir) {
         binaries.extend(
@@ -198,7 +183,6 @@ pub(crate) fn check_with(
         });
     }
 
-    // .NET (Core / 5+): a `<program>.runtimeconfig.json` names the framework it needs.
     let config = exe.with_extension("runtimeconfig.json");
     if let Ok(text) = std::fs::read_to_string(&config)
         && let Some((framework, version)) = runtimeconfig_framework(&text)
@@ -228,7 +212,6 @@ pub(crate) fn check_with(
     runtimes
 }
 
-/// Reads `"name"` and `"version"` of the framework from a `.runtimeconfig.json`.
 fn runtimeconfig_framework(text: &str) -> Option<(String, String)> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let options = value.get("runtimeOptions")?;
@@ -241,7 +224,6 @@ fn runtimeconfig_framework(text: &str) -> Option<(String, String)> {
     ))
 }
 
-/// Is a .NET shared framework of this major version installed?
 fn dotnet_installed(framework: &str, major: &str) -> bool {
     ["ProgramFiles", "ProgramFiles(x86)"].iter().any(|var| {
         let Some(base) = std::env::var_os(var) else {
@@ -258,7 +240,6 @@ fn dotnet_installed(framework: &str, major: &str) -> bool {
     })
 }
 
-/// Runtime installers shipped with a game: (family key, architecture tag, path).
 pub(crate) fn find_installers(root: &Path) -> Vec<(&'static str, &'static str, PathBuf)> {
     let mut found = Vec::new();
     for entry in WalkDir::new(root).max_depth(5).into_iter().flatten() {
@@ -289,7 +270,6 @@ pub(crate) fn find_installers(root: &Path) -> Vec<(&'static str, &'static str, P
             } else if path.contains("2013") {
                 Some("vc2013")
             } else {
-                // "VC_redist" is the 2015-and-later name; dated folders say so too.
                 Some("vc2015")
             }
         } else {
@@ -333,14 +313,12 @@ mod tests {
         );
     }
 
-    /// Rust programs built with MSVC load vcruntime140.dll, so this test's own executable is a
-    /// real program that needs Visual C++ 2015–2022.
     #[cfg(all(windows, target_env = "msvc"))]
     #[test]
     fn reports_a_missing_runtime_and_its_installer() {
         let exe = std::env::current_exe().unwrap();
         if exe.parent().is_some_and(|d| d.join("vcruntime140.dll").is_file()) {
-            return; // Shipped next to the program, so nothing would be missing.
+            return;
         }
         let dir = tempfile::tempdir().unwrap();
         let empty_system = dir.path().join("system");
