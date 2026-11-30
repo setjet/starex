@@ -1,12 +1,3 @@
-/*
- * Launch loader (Splash.tsx):
- *   0.1 s  "Hello, <name>" rises in, then "Hello," changes language every 1.5 s
- *   0.5 s  "Starting..." and its bar fade in; the bar follows Starex's startup work
- *   then   at least 5 s in and once the work is done ([data-leaving]): everything dissolves
- *          (drifts up, blurs and fades), and the screen fades to the app
- * Nothing moves until the window is on screen ([data-play]).
- */
-
 .splash {
   position: fixed;
   z-index: 1000;
@@ -34,8 +25,6 @@
   padding: 0 var(--sx-space-8);
 }
 
-/* Leaving: the greeting, "Starting..." and the bar drift up, blur and fade together, the same
-   motion as the language swap, a little larger. */
 [data-leaving] .splash-stage {
   animation: splash-dissolve 520ms var(--sx-ease-panel) forwards;
 }
@@ -53,8 +42,6 @@
   }
 }
 
-/* Welcome ---------------------------------------------------------------------------------------- */
-
 .splash-welcome {
   position: relative;
   display: grid;
@@ -70,8 +57,6 @@
   opacity: 0;
 }
 
-/* With a name, the line splits at the centre: the greeting ends there and the name starts there,
-   so the name stays put while the greeting changes length. */
 .splash-welcome[data-named] {
   grid-template-columns: 1fr 1fr;
   column-gap: 0.28em;
@@ -89,8 +74,6 @@
   animation: splash-rise 800ms var(--sx-ease-panel) 100ms forwards;
 }
 
-/* The language swap: transitions.dev "Text states swap". The old text slides up, blurs and fades;
-   the new one starts just below, blurred, and settles into place. */
 .splash-swap {
   display: inline-block;
   transform: translateY(0);
@@ -129,8 +112,6 @@
   }
 }
 
-/* Starting... ------------------------------------------------------------------------------------ */
-
 .splash-status {
   display: grid;
   justify-items: center;
@@ -158,7 +139,6 @@
   letter-spacing: 0.02em;
 }
 
-/* The dots light up one after another while it loads. */
 .splash-dot {
   opacity: 0.25;
 }
@@ -201,6 +181,5 @@
   background: rgba(255, 255, 255, 0.85);
   transform: scaleX(0);
   transform-origin: left center;
-  /* Set from the loader's progress; the transition smooths each step. */
   transition: transform 300ms linear;
 }
