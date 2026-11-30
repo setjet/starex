@@ -1,14 +1,3 @@
-//! Virus scanning with the antivirus already on the computer.
-//!
-//! Starex does not ship its own virus definitions. It hands the game's code files to:
-//! - **Windows**: the Antimalware Scan Interface (AMSI), which passes them to Microsoft Defender
-//!   or whichever antivirus is registered with Windows;
-//! - **Linux and macOS**: ClamAV (`clamscan`), when it is installed.
-//!
-//! Only files that can run code are scanned (programs, libraries, drivers and scripts). Game data
-//! such as textures, audio and video cannot run by themselves, and skipping them keeps a scan of
-//! a 100 GB game down to seconds.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -19,10 +8,8 @@ use walkdir::WalkDir;
 use crate::manifest::{Progress, Tracker, relative};
 use crate::util::now_secs;
 
-/// Files larger than this are skipped and reported as skipped.
 const MAX_FILE: u64 = 512 * 1024 * 1024;
 
-/// Extensions of files that can run code.
 const CODE_EXTENSIONS: &[&str] = &[
     "exe", "dll", "sys", "com", "scr", "cpl", "ocx", "drv", "efi", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs",
     "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "lnk", "reg", "so", "dylib", "sh", "command", "app", "asi",
@@ -33,7 +20,6 @@ const CODE_EXTENSIONS: &[&str] = &[
 pub enum ScanStatus {
     Clean,
     Threats,
-    /// No antivirus could be reached.
     Unavailable,
     Cancelled,
 }
@@ -41,9 +27,7 @@ pub enum ScanStatus {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Threat {
-    /// Relative to the game folder.
     pub path: String,
-    /// The antivirus's name for the threat, when it gives one.
     pub name: Option<String>,
 }
 
@@ -57,13 +41,11 @@ pub struct ScanReport {
     pub bytes_scanned: u64,
     pub skipped: u64,
     pub threats: Vec<Threat>,
-    /// A sentence for the user when the scan could not run or was incomplete.
     pub message: Option<String>,
     pub duration_ms: u64,
     pub at: u64,
 }
 
-/// What the library keeps from the latest scan.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanSummary {
@@ -84,7 +66,6 @@ impl ScanReport {
     }
 }
 
-/// The code files under `root`, with their sizes.
 pub fn targets(root: &Path) -> Vec<(PathBuf, u64)> {
     WalkDir::new(root)
         .follow_links(false)
@@ -116,7 +97,6 @@ fn is_code(path: &Path, _entry: &walkdir::DirEntry) -> bool {
     by_extension
 }
 
-/// Scans the code files of the game in `root`.
 pub fn scan(game_id: &str, root: &Path, cancel: &AtomicBool, on_progress: &(dyn Fn(Progress) + Sync)) -> ScanReport {
     let started = Instant::now();
     let all = targets(root);
@@ -190,7 +170,6 @@ mod backend {
 
     const ENGINE: &str = "Windows antivirus (AMSI)";
 
-    /// An AMSI context, released on drop.
     pub(super) struct Amsi(HAMSICONTEXT);
 
     impl Amsi {
@@ -199,7 +178,6 @@ mod backend {
             unsafe { AmsiInitialize(w!("Starex")) }.ok().map(Self)
         }
 
-        /// `Ok(true)` when the antivirus says `data` is malicious.
         pub(super) fn is_malicious(&self, data: &[u8], name: &str) -> windows::core::Result<bool> {
             let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
             let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
@@ -236,7 +214,6 @@ mod backend {
                     Ok(false) => {}
                     Err(_) => failures += 1,
                 },
-                // An antivirus that already quarantined or locked the file refuses the read.
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                     threats.push(Threat {
                         path: rel,
@@ -274,8 +251,6 @@ mod backend {
 
     const ENGINE: &str = "ClamAV";
 
-    /// Finds `clamscan`. Desktop apps on macOS do not inherit the shell's PATH, so the usual
-    /// Homebrew and system locations are checked too.
     fn clamscan() -> Option<PathBuf> {
         let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
             .map(|p| std::env::split_paths(&p).collect())
@@ -355,7 +330,6 @@ mod backend {
                 message: "ClamAV stopped unexpectedly.".into(),
             };
         };
-        // Exit codes: 0 clean, 1 threats found, anything else an error.
         match output.status.code() {
             Some(0) | Some(1) => {}
             _ if cancel.load(Ordering::Relaxed) => {}
@@ -428,9 +402,6 @@ mod tests {
         }
     }
 
-    /// Uses the EICAR test string, which every antivirus flags on purpose. It is built in memory
-    /// and never written to disk. Needs a working antivirus, so it only runs on request:
-    /// `cargo test -p starex-core -- --ignored`.
     #[cfg(windows)]
     #[test]
     #[ignore]
