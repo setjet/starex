@@ -1,5 +1,3 @@
-//! Reads just enough of a Windows executable's header to know whether it can run here.
-
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -13,7 +11,6 @@ pub enum Arch {
     X64,
     Arm64,
     Arm,
-    /// A macOS universal binary with code for several processors.
     Universal,
     Unknown,
 }
@@ -57,24 +54,19 @@ pub struct PeInfo {
     pub is_dll: bool,
 }
 
-/// Why a file is not a usable Windows executable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PeProblem {
-    /// The file could not be opened.
     Unreadable,
-    /// No `MZ`/`PE` signature. Encrypted console executables look like this.
     NotExecutable,
 }
 
-/// Can this computer run code for `arch`, and does it need emulation to do so?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum HostSupport {
     Native,
     Emulated,
     Unsupported,
-    /// A Windows program on Linux or macOS, run through Wine.
     Compat,
 }
 
@@ -87,7 +79,6 @@ pub(crate) fn host_support_on(host: &str, arch: Arch) -> HostSupport {
     match (host, arch) {
         ("x86_64", Arch::X64 | Arch::X86) => Native,
         ("x86", Arch::X86) => Native,
-        // Windows on ARM runs x86 and x64 programs through its built-in emulator.
         ("aarch64", Arch::Arm64) => Native,
         ("aarch64", Arch::X64 | Arch::X86) => Emulated,
         _ => Unsupported,
@@ -102,7 +93,6 @@ pub fn read_pe(path: &Path) -> Result<PeInfo, PeProblem> {
         return Err(PeProblem::NotExecutable);
     }
     let offset = u32::from_le_bytes([dos[60], dos[61], dos[62], dos[63]]) as u64;
-    // A COFF header plus the start of the optional header is 24 + 70 bytes.
     let mut nt = [0u8; 94];
     file.seek(SeekFrom::Start(offset))
         .and_then(|_| file.read_exact(&mut nt))
@@ -113,7 +103,6 @@ pub fn read_pe(path: &Path) -> Result<PeInfo, PeProblem> {
     let u16_at = |i: usize| u16::from_le_bytes([nt[i], nt[i + 1]]);
     let machine = u16_at(4);
     let characteristics = u16_at(22);
-    // The subsystem sits 68 bytes into the optional header for both PE32 and PE32+.
     let subsystem = match u16_at(24 + 68) {
         2 => Subsystem::Gui,
         3 => Subsystem::Console,
@@ -139,9 +128,6 @@ fn le32(bytes: &[u8], at: usize) -> u32 {
         .unwrap_or(0)
 }
 
-/// The DLLs a program loads, from its import and delay-load tables, lower-cased and sorted.
-///
-/// Only headers and the import tables are read, so this is fast even for very large programs.
 pub fn imports(path: &Path) -> Result<Vec<String>, PeProblem> {
     let mut file = File::open(path).map_err(|_| PeProblem::Unreadable)?;
     let mut dos = [0u8; 64];
@@ -159,7 +145,6 @@ pub fn imports(path: &Path) -> Result<Vec<String>, PeProblem> {
     if !read_exact_at(&mut file, nt + 24, &mut optional) || optional.len() < 2 {
         return Err(PeProblem::NotExecutable);
     }
-    // Data directories start 96 bytes into a PE32 optional header and 112 into PE32+.
     let directories = match u16::from_le_bytes([optional[0], optional[1]]) {
         0x10b => 96,
         0x20b => 112,
@@ -190,8 +175,6 @@ pub fn imports(path: &Path) -> Result<Vec<String>, PeProblem> {
     };
 
     let mut names = Vec::new();
-    // Import directory (index 1): 20-byte descriptors, name RVA at +12.
-    // Delay-load directory (index 13): 32-byte descriptors, name RVA at +4.
     for (index, size, name_at) in [(1usize, 20usize, 12usize), (13, 32, 4)] {
         let rva = directory(index);
         let Some(mut offset) = (rva != 0).then(|| to_offset(rva)).flatten() else {
@@ -239,7 +222,6 @@ pub(crate) mod tests {
         assert_eq!(imports(&dir.path().join("none.exe")), Err(PeProblem::Unreadable));
     }
 
-    /// Builds a minimal PE header for tests.
     pub(crate) fn fake_pe(machine: u16, subsystem: u16) -> Vec<u8> {
         let mut bytes = vec![0u8; 0x80 + 94 + 32];
         bytes[0..2].copy_from_slice(b"MZ");
