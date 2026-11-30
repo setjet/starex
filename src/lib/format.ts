@@ -1,6 +1,13 @@
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+import { locale, t } from "./i18n";
+const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
 
-/** "3 minutes ago", "yesterday", "2 months ago". */
+function relative() {
+  const tag = locale();
+  let format = relativeFormats.get(tag);
+  if (!format) relativeFormats.set(tag, (format = new Intl.RelativeTimeFormat(tag, { numeric: "auto" })));
+  return format;
+}
+
 export function timeAgo(unixSeconds: number, now = Date.now() / 1000): string {
   const diff = unixSeconds - now;
   const abs = Math.abs(diff);
@@ -13,25 +20,23 @@ export function timeAgo(unixSeconds: number, now = Date.now() / 1000): string {
     [31557600, "month"],
     [Infinity, "year"],
   ];
-  if (abs < 45) return "just now";
+  if (abs < 45) return t("time.justNow");
   let divisor = 1;
   for (const [limit, unit] of steps) {
-    if (abs < limit) return relative.format(Math.round(diff / divisor), unit);
+    if (abs < limit) return relative().format(Math.round(diff / divisor), unit);
     divisor = limit;
   }
-  return relative.format(Math.round(diff / 31557600), "year");
+  return relative().format(Math.round(diff / 31557600), "year");
 }
 
-/** "14h 22m", "38m", "under a minute". */
 export function playtime(seconds: number): string {
-  if (seconds < 60) return seconds > 0 ? "under a minute" : "0m";
+  if (seconds < 60) return seconds > 0 ? t("time.underMinute") : t("time.minutes", { m: 0 });
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours === 0) return `${minutes}m`;
-  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+  if (hours === 0) return t("time.minutes", { m: minutes });
+  return minutes === 0 ? t("time.hours", { h: hours }) : t("time.hoursMinutes", { h: hours, m: minutes });
 }
 
-/** Live session clock: "4:07" or "1:02:45". */
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
@@ -52,15 +57,10 @@ export function bytes(value: number): string {
   return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
 }
 
-export function count(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
-}
-
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-/** The executable's path relative to the game folder, for display. Keeps the system's separators. */
 export function relativeTo(root: string, path: string): string {
   const base = root.replace(/[\\/]+$/, "");
   const inside = path.toLowerCase().startsWith(base.toLowerCase()) && /[\\/]/.test(path.charAt(base.length));
@@ -75,3 +75,7 @@ export const archLabel: Record<string, string> = {
   universal: "Universal",
   unknown: "Unknown",
 };
+
+export function duration(ms: number): string {
+  return ms < 1000 ? t("time.ms", { n: ms }) : t("time.seconds", { n: Number((ms / 1000).toFixed(1)) });
+}
