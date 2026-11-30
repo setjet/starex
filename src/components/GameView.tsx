@@ -17,7 +17,8 @@ import {
 import { createMemo, createResource, createSignal, For, Match, onCleanup, Show, Switch } from "solid-js";
 import { api, fileUrl } from "../lib/api";
 import { generatedArt } from "../lib/art";
-import { bytes, clock, count, playtime, relativeTo, timeAgo } from "../lib/format";
+import { bytes, clock, duration, playtime, relativeTo, timeAgo } from "../lib/format";
+import { backendText } from "../lib/backendText";
 import {
   cancelTask,
   isStoreGame,
@@ -44,6 +45,7 @@ import { ProgressiveBlur } from "./ui/ProgressiveBlur";
 import { Button } from "./ui/Button";
 import { Menu } from "./ui/Menu";
 import { Progress, Spinner } from "./ui/Spinner";
+import { locale, t, tn } from "../lib/i18n";
 
 export function GameView(props: { game: Game }) {
   const game = () => props.game;
@@ -57,13 +59,10 @@ export function GameView(props: { game: Game }) {
       <div class="game-body">
         <StatsPanel game={game()} />
         <ActivityPanel game={game()} />
-        {/* Mods are a choice per game, in Properties > General. A launcher's game shows them
-            above its Steam panels; the user's own games, below their game files. */}
         <Show when={isStoreGame(game()) && game().modsEnabled}>
           <ModsPanel game={game()} />
         </Show>
         <SteamPanels game={game()} />
-        {/* A launcher's game keeps its files and saves to the launcher. */}
         <Show when={!isStoreGame(game())}>
           <FilesPanel game={game()} />
         </Show>
@@ -115,13 +114,13 @@ function Hero(props: { game: Game; now: number }) {
           <Show when={g().offline}>
             <span class="chip">
               <WifiOff />
-              Offline
+              {t("game.offline")}
             </span>
           </Show>
           <Show when={g().lastScan?.status === "threats"}>
             <span class="chip" data-tone="fail">
               <ShieldX />
-              Threats found
+              {t("game.threats")}
             </span>
           </Show>
         </div>
@@ -133,18 +132,18 @@ function Hero(props: { game: Game; now: number }) {
                 <>
                   <div class="play-btn is-running" role="status">
                     <span class="play-pulse" aria-hidden="true" />
-                    <span>Playing</span>
+                    <span>{t("game.playing")}</span>
                     <span class="play-clock">{clock(props.now - at())}</span>
                   </div>
                   <Button variant="glass" size="lg" icon={<Square />} onClick={() => void stop(g().id)}>
-                    Stop
+                    {t("game.stop")}
                   </Button>
                 </>
               )}
             </Match>
             <Match when={store.notInstalled[g().id]}>
               <button type="button" class="play-btn is-unavailable" disabled>
-                <span>Not installed</span>
+                <span>{t("game.notInstalled")}</span>
               </button>
             </Match>
             <Match when={true}>
@@ -159,14 +158,14 @@ function Hero(props: { game: Game; now: number }) {
                   <Show when={store.launching[g().id]} fallback={<Play class="play-icon" />}>
                     <Spinner size={18} />
                   </Show>
-                  <span>{store.launching[g().id] ? "Starting" : "Play"}</span>
+                  <span>{store.launching[g().id] ? t("game.starting") : t("game.play")}</span>
                 </button>
                 <Show when={!isStoreGame(g()) && g().profiles.length > 0}>
                   <Menu
                     align="start"
                     items={() => [
                       {
-                        label: "Standard",
+                        label: t("game.standard"),
                         icon: g().activeProfile ? <span class="menu-icon-space" /> : <Check />,
                         onSelect: () => void patchGame(g().id, { activeProfile: null }),
                       },
@@ -177,8 +176,8 @@ function Hero(props: { game: Game; now: number }) {
                       })),
                     ]}
                     trigger={(p) => (
-                      <button type="button" class="play-profile" aria-label="Launch profile" {...p}>
-                        <span>{g().profiles.find((x) => x.id === g().activeProfile)?.name ?? "Standard"}</span>
+                      <button type="button" class="play-profile" aria-label={t("game.profile")} {...p}>
+                        <span>{g().profiles.find((x) => x.id === g().activeProfile)?.name ?? t("game.standard")}</span>
                         <ChevronDown />
                       </button>
                     )}
@@ -195,18 +194,14 @@ function Hero(props: { game: Game; now: number }) {
   );
 }
 
-const statusText: Record<CheckStatus, string> = {
-  pass: "Verified",
-  info: "Verified",
-  warn: "Needs attention",
-  fail: "Problems found",
-};
+const statusText = (status: CheckStatus) =>
+  status === "warn" ? t("game.attention") : status === "fail" ? t("game.problems") : t("game.verified");
 
 function StatusChip(props: { status: CheckStatus; at: number }) {
   return (
-    <span class="chip" data-tone={props.status} title={`Checked ${timeAgo(props.at)}`}>
+    <span class="chip" data-tone={props.status} title={t("game.checked", { when: timeAgo(props.at) })}>
       <StatusIcon status={props.status} />
-      {statusText[props.status]}
+      {statusText(props.status)}
     </span>
   );
 }
@@ -246,10 +241,10 @@ function FilesPanel(props: { game: Game }) {
 
   const summary = () => {
     const v = props.game.lastVerification;
-    if (!v) return "Not checked yet. A quick check takes seconds; a full check reads every byte.";
-    const kind = v.mode === "full" ? "Full check" : "Quick check";
-    const files = v.filesChecked > 0 ? ` · ${count(v.filesChecked, "file")}` : "";
-    return `${kind} ${timeAgo(v.at)}${files} · ${v.durationMs < 1000 ? `${v.durationMs} ms` : `${(v.durationMs / 1000).toFixed(1)} s`}`;
+    if (!v) return t("files.notChecked");
+    const kind = t(v.mode === "full" ? "files.fullCheckAt" : "files.quickCheckAt", { when: timeAgo(v.at) });
+    const files = v.filesChecked > 0 ? ` · ${tn("count.file", v.filesChecked)}` : "";
+    return `${kind}${files} · ${duration(v.durationMs)}`;
   };
 
   const record = async () => {
@@ -262,33 +257,37 @@ function FilesPanel(props: { game: Game }) {
       <header class="panel-header">
         <div class="panel-heading">
           <h2 id="files-title" class="panel-title">
-            Game files
+            {t("files.title")}
           </h2>
           <p class="panel-subtitle">{summary()}</p>
         </div>
-        <Show when={props.game.lastVerification} fallback={<span class="chip">Not verified</span>}>
+        <Show when={props.game.lastVerification} fallback={<span class="chip">{t("files.notVerified")}</span>}>
           {(v) => <StatusChip status={v().status} at={v().at} />}
         </Show>
       </header>
 
       <Show when={task()}>
-        {(t) => (
+        {(current) => (
           <div class="task">
             <div class="task-row">
               <span class="task-label">
                 <Spinner size={14} />
-                {{ baseline: "Recording baseline", verify: "Checking files", scan: "Scanning for viruses" }[t().task]}
-                <Show when={t().progress.totalFiles > 0}>
+                {t(`files.task.${current().task}` as const)}
+                <Show when={current().progress.totalFiles > 0}>
                   {" "}
-                  · {t().progress.doneFiles.toLocaleString()} of {count(t().progress.totalFiles, "file")}
+                  ·{" "}
+                  {t("files.of", {
+                    done: current().progress.doneFiles.toLocaleString(locale()),
+                    total: tn("count.file", current().progress.totalFiles),
+                  })}
                 </Show>
-                <Show when={t().progress.totalBytes > 0}>
+                <Show when={current().progress.totalBytes > 0}>
                   {" "}
-                  · {bytes(t().progress.doneBytes)} of {bytes(t().progress.totalBytes)}
+                  · {t("files.of", { done: bytes(current().progress.doneBytes), total: bytes(current().progress.totalBytes) })}
                 </Show>
               </span>
               <Button variant="ghost" size="sm" onClick={() => void cancelTask(id())}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
             <Progress value={progress()} />
@@ -305,18 +304,16 @@ function FilesPanel(props: { game: Game }) {
             when={baseline()}
             fallback={
               <>
-                <span class="baseline-title">No baseline yet</span>
-                <span class="baseline-detail">
-                  Record one while the game works. Later checks then catch every missing or changed file.
-                </span>
+                <span class="baseline-title">{t("files.noBaseline")}</span>
+                <span class="baseline-detail">{t("files.noBaselineText")}</span>
               </>
             }
           >
             {(b) => (
               <>
-                <span class="baseline-title">{b().shipped ? "Manifest from the game folder" : "Baseline recorded"}</span>
+                <span class="baseline-title">{b().shipped ? t("files.manifest") : t("files.baselineRecorded")}</span>
                 <span class="baseline-detail">
-                  {count(b().files, "file")} · {bytes(b().totalBytes)}
+                  {tn("count.file", b().files)} · {bytes(b().totalBytes)}
                   <Show when={b().generatedAt}>{(at) => <> · {timeAgo(at())}</>}</Show>
                 </span>
               </>
@@ -329,14 +326,14 @@ function FilesPanel(props: { game: Game }) {
 
       <footer class="panel-actions">
         <Button icon={<ShieldCheck />} disabled={!!task()} onClick={() => void verify(id(), "quick")}>
-          Quick check
+          {t("files.quick")}
         </Button>
         <Button icon={<ScanSearch />} disabled={!!task() || !baseline()} onClick={() => void verify(id(), "full")}>
-          Full check
+          {t("files.full")}
         </Button>
         <Show when={!baseline()?.shipped}>
           <Button variant="ghost" icon={<Fingerprint />} disabled={!!task()} onClick={() => void record()}>
-            {baseline() ? "Record again" : "Record baseline"}
+            {baseline() ? t("files.recordAgain") : t("files.record")}
           </Button>
         </Show>
       </footer>
@@ -344,7 +341,6 @@ function FilesPanel(props: { game: Game }) {
   );
 }
 
-/** The outcome of a check: one calm line when all is well, the problems when it is not. */
 function CheckResult(props: { report: VerifyReport }) {
   const [open, setOpen] = createSignal(false);
   const [showIssues, setShowIssues] = createSignal(false);
@@ -352,9 +348,9 @@ function CheckResult(props: { report: VerifyReport }) {
   const shown = () => (open() ? props.report.checks : problems());
   const headline = () => {
     const n = props.report.checks.length;
-    if (props.report.status === "fail") return "Problems found";
-    if (props.report.status === "warn") return "Some checks need attention";
-    return `All ${n} checks passed`;
+    if (props.report.status === "fail") return t("game.problems");
+    if (props.report.status === "warn") return t("files.someAttention");
+    return tn("files.allPassed", n);
   };
 
   return (
@@ -363,7 +359,7 @@ function CheckResult(props: { report: VerifyReport }) {
         <StatusIcon status={props.report.status} />
         <span class="check-summary-title">{headline()}</span>
         <button type="button" class="check-toggle" onClick={() => setOpen((v) => !v)} aria-expanded={open()}>
-          {open() ? "Hide details" : problems().length ? "Show all" : "Details"}
+          {open() ? t("files.hideDetails") : problems().length ? t("files.showAll") : t("files.details")}
         </button>
       </div>
       <Show when={shown().length > 0}>
@@ -373,8 +369,8 @@ function CheckResult(props: { report: VerifyReport }) {
               <li class="check">
                 <StatusIcon status={check.status} />
                 <div class="check-copy">
-                  <span class="check-title">{check.title}</span>
-                  <span class="check-detail">{check.detail}</span>
+                  <span class="check-title">{backendText(check.title)}</span>
+                  <span class="check-detail">{backendText(check.detail)}</span>
                 </div>
               </li>
             )}
@@ -387,7 +383,9 @@ function CheckResult(props: { report: VerifyReport }) {
                 onClick={() => setShowIssues((v) => !v)}
                 aria-expanded={showIssues()}
               >
-                {showIssues() ? "Hide" : "Show"} {count(props.report.missing + props.report.modified, "affected file")}
+                {t(showIssues() ? "files.hideAffected" : "files.showAffected", {
+                  files: tn("count.affectedFile", props.report.missing + props.report.modified),
+                })}
               </button>
               <Show when={showIssues()}>
                 <ul class="issue-list">
@@ -395,7 +393,7 @@ function CheckResult(props: { report: VerifyReport }) {
                     {(issue) => (
                       <li class="issue">
                         <span class="issue-kind" data-kind={issue.kind}>
-                          {issue.kind === "missing" ? "Missing" : issue.kind === "unreadable" ? "Unreadable" : "Changed"}
+                          {issue.kind === "missing" ? t("files.missing") : issue.kind === "unreadable" ? t("files.unreadable") : t("files.changed")}
                         </span>
                         <span class="issue-path">{issue.path}</span>
                       </li>
@@ -417,20 +415,20 @@ function VirusRow(props: { game: Game; busy: boolean }) {
   const title = () => {
     switch (last()?.status) {
       case "clean":
-        return "No viruses found";
+        return t("virus.clean");
       case "threats":
-        return `${count(last()?.threats ?? 0, "threat")} found`;
+        return t("virus.found", { threats: tn("count.threat", last()?.threats ?? 0) });
       case "unavailable":
-        return "Virus scan unavailable";
+        return t("virus.unavailable");
       default:
-        return "Not scanned for viruses";
+        return t("virus.notScanned");
     }
   };
   const detail = () => {
     const l = last();
-    if (!l) return "Checks the game's programs and scripts with your antivirus. Takes seconds.";
-    if (l.status === "unavailable") return report()?.message ?? "No antivirus could be reached.";
-    return `${count(l.filesScanned, "program file")} · ${timeAgo(l.at)}`;
+    if (!l) return t("virus.intro");
+    if (l.status === "unavailable") return backendText(report()?.message ?? "") || t("virus.noAntivirus");
+    return `${tn("count.programFile", l.filesScanned)} · ${timeAgo(l.at)}`;
   };
 
   return (
@@ -452,7 +450,7 @@ function VirusRow(props: { game: Game; busy: boolean }) {
               {(threat) => (
                 <li class="issue">
                   <span class="issue-kind" data-kind="missing">
-                    Threat
+                    {t("threats.threat")}
                   </span>
                   <span class="issue-path" title={threat.name ?? undefined}>
                     {threat.path}
@@ -465,7 +463,7 @@ function VirusRow(props: { game: Game; busy: boolean }) {
         </Show>
       </div>
       <Button size="sm" variant="ghost" class="baseline-action" disabled={props.busy} onClick={() => void scan(props.game.id)}>
-        {last() ? "Scan again" : "Scan"}
+        {last() ? t("virus.scanAgain") : t("virus.scan")}
       </Button>
     </div>
   );
@@ -476,9 +474,9 @@ function StatsPanel(props: { game: Game }) {
     <section class="panel stats-strip" aria-labelledby="stats-title">
       <div class="stats-main">
         <h2 id="stats-title" class="panel-eyebrow">
-          Play time
+          {t("stats.playtime")}
           <Show when={props.game.storePlaytime?.totalSecs != null}>
-            <span class="stat-source" title="Play time from Steam">
+            <span class="stat-source" title={t("stats.fromSteam")}>
               Steam
             </span>
           </Show>
@@ -488,20 +486,20 @@ function StatsPanel(props: { game: Game }) {
       <dl class="stat-grid">
         <Show when={props.game.storePlaytime?.recentSecs != null}>
           <div>
-            <dt>Last 2 weeks</dt>
+            <dt>{t("stats.last2Weeks")}</dt>
             <dd>{playtime(props.game.storePlaytime?.recentSecs ?? 0)}</dd>
           </div>
         </Show>
         <div>
-          <dt>Sessions</dt>
-          <dd>{props.game.sessions.toLocaleString()}</dd>
+          <dt>{t("stats.sessions")}</dt>
+          <dd>{props.game.sessions.toLocaleString(locale())}</dd>
         </div>
         <div>
-          <dt>Last played</dt>
-          <dd>{lastPlayedOf(props.game) ? timeAgo(lastPlayedOf(props.game) ?? 0) : "Never"}</dd>
+          <dt>{t("stats.lastPlayed")}</dt>
+          <dd>{lastPlayedOf(props.game) ? timeAgo(lastPlayedOf(props.game) ?? 0) : t("common.never")}</dd>
         </div>
         <div>
-          <dt>Added</dt>
+          <dt>{t("stats.added")}</dt>
           <dd>{timeAgo(props.game.addedAt)}</dd>
         </div>
       </dl>
@@ -514,25 +512,25 @@ function LaunchPanel(props: { game: Game }) {
     <section class="panel" aria-labelledby="launch-title">
       <header class="panel-header-inline">
         <h2 id="launch-title" class="panel-eyebrow">
-          Launch
+          {t("launch.title")}
         </h2>
         <Button variant="ghost" size="sm" onClick={() => setDialog({ type: "properties", id: props.game.id, tab: "launch" })}>
-          Edit
+          {t("launch.edit")}
         </Button>
       </header>
       <dl class="detail-list">
         <div>
-          <dt>Executable</dt>
+          <dt>{t("launch.executable")}</dt>
           <dd class="mono" title={props.game.executable}>
             {relativeTo(props.game.installDir, props.game.executable)}
           </dd>
         </div>
         <div>
-          <dt>Options</dt>
-          <dd class={props.game.launchArgs ? "mono" : "muted"}>{props.game.launchArgs || "None"}</dd>
+          <dt>{t("launch.options")}</dt>
+          <dd class={props.game.launchArgs ? "mono" : "muted"}>{props.game.launchArgs || t("launch.none")}</dd>
         </div>
         <div>
-          <dt>Folder</dt>
+          <dt>{t("launch.folder")}</dt>
           <dd>
             <button type="button" class="link-path" title={props.game.installDir} onClick={() => void api.reveal(props.game.id, "folder")}>
               {props.game.installDir}
@@ -541,13 +539,13 @@ function LaunchPanel(props: { game: Game }) {
         </div>
         <Show when={props.game.env.length > 0}>
           <div>
-            <dt>Environment</dt>
-            <dd class="muted">{count(props.game.env.length, "variable")}</dd>
+            <dt>{t("launch.environment")}</dt>
+            <dd class="muted">{tn("count.variable", props.game.env.length)}</dd>
           </div>
         </Show>
         <Show when={props.game.preLaunch}>
           <div>
-            <dt>Before launch</dt>
+            <dt>{t("launch.before")}</dt>
             <dd class="mono" title={props.game.preLaunch}>
               {props.game.preLaunch}
             </dd>
@@ -555,8 +553,8 @@ function LaunchPanel(props: { game: Game }) {
         </Show>
         <Show when={props.game.runAsAdmin && store.hostOs === "windows"}>
           <div>
-            <dt>Runs as</dt>
-            <dd>Administrator</dd>
+            <dt>{t("launch.runsAs")}</dt>
+            <dd>{t("launch.administrator")}</dd>
           </div>
         </Show>
       </dl>
