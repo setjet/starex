@@ -1,5 +1,3 @@
-// Mirrors of the Rust types the commands return (serde, camelCase).
-
 export type Arch = "x86" | "x64" | "arm64" | "arm" | "universal" | "unknown";
 export type HostSupport = "native" | "emulated" | "unsupported" | "compat";
 export type CheckStatus = "info" | "pass" | "warn" | "fail";
@@ -46,7 +44,6 @@ export interface Game {
   addedAt: number;
   lastPlayed: number | null;
   playtimeSecs: number;
-  /** Play time the game's launcher keeps (Steam), shown in place of Starex's own where known. */
   storePlaytime: StorePlaytime | null;
   sessions: number;
   lastVerification: VerificationSummary | null;
@@ -63,7 +60,6 @@ export interface Game {
   source: StoreRef | null;
   runAsAdmin: boolean;
   preLaunch: string;
-  /** The user turned mods on for this game, which shows its Mods panel. */
   modsEnabled: boolean;
 }
 
@@ -74,7 +70,6 @@ export interface StoreRef {
   id: string;
 }
 
-/** A game another launcher installed, from `scan_stores`. */
 export interface FoundGame {
   source: StoreRef;
   name: string;
@@ -214,13 +209,29 @@ export interface Settings {
   accent: Accent;
   theme: Theme;
   launchAnimation: boolean;
+  updateAnimation: boolean;
   welcomeSeen: boolean;
   steamApiKey: string;
   steamId: string;
-  /** When Starex opens, add games newly installed with Steam or the Epic Games Launcher. */
   autoImportStores: boolean;
-  /** Launcher games the user removed ("steam:570"); kept by the app. */
   removedStoreGames: string[];
+  language: string;
+}
+
+export interface GithubAsset {
+  name: string;
+  size: number;
+}
+
+export interface GithubRelease {
+  owner: string;
+  repo: string;
+  tag: string;
+  name: string;
+  publishedAt: string | null;
+  prerelease: boolean;
+  assets: GithubAsset[];
+  installDir: string;
 }
 
 export interface Runtime {
@@ -247,13 +258,10 @@ export interface Bootstrap {
   repository: string;
   startHidden: boolean;
   discordBuiltin: boolean;
-  /** The signed-in user's name, for the launch animation's welcome. */
   userName: string;
-  /** The number of a private test build; null for every normal build. */
   testBuild: string | null;
 }
 
-/** One published version of Starex, from its GitHub releases. */
 export interface Release {
   version: string;
   name: string;
@@ -315,78 +323,61 @@ export interface VerifyReport {
   bytesChecked: number;
   missing: number;
   modified: number;
-  /** Files that mods changed on purpose, left out of `modified`. */
   modded: number;
   durationMs: number;
   cancelled: boolean;
   at: number;
 }
 
-/** This version of Starex is blocked by the version policy and must update. */
 export interface VersionBlock {
   message: string;
-  /** A newer version is ready to install. */
   updateReady: boolean;
 }
 
-/** What a mod is, as far as where its files go. */
 export type ModKind = "bepinex" | "pak" | "asi" | "loader" | "files";
 
-/** Another mod that shares files with this one. */
 export interface ModOverlap {
   modId: string;
   name: string;
   files: number;
 }
 
-/** Something that will likely stop a mod from working. */
 export interface ModWarning {
   kind: "missingLoader" | "wrongBuild" | "gameUpdated";
   message: string;
 }
 
-/** How the game went the last time it ran with a mod on. */
 export interface LaunchResult {
   at: number;
   outcome: "worked" | "crashed" | "failedToLoad";
-  /** The mod loader's own words, for a mod that failed to load. */
   detail: string | null;
 }
 
-/** A mod that was just turned on when the game crashed. */
 export interface ModSuspect {
   id: string;
   name: string;
 }
 
-/** How a test run of a game's mods went. */
 export interface ModTest {
   worked: boolean;
   seconds: number;
   mods: ModEntry[];
 }
 
-/** A mod in a game's list, with what it does to the game right now. */
 export interface ModEntry {
   id: string;
   name: string;
   kind: ModKind;
   enabled: boolean;
   addedAt: number;
-  /** Where its files go, relative to the game folder ("" is the game folder itself). */
   target: string;
   files: number;
   bytes: number;
   scan: ScanSummary | null;
-  /** Mods that are on and lose shared files to this one. */
   overrides: ModOverlap[];
-  /** Mods that are on and win shared files from this one. */
   overriddenBy: ModOverlap[];
-  /** Game files this mod replaces while it is on. */
   replaces: number;
-  /** What will likely stop it from working, most serious first. */
   warnings: ModWarning[];
-  /** How the game went the last time it ran with this mod on. */
   lastLaunch: LaunchResult | null;
 }
 
@@ -408,7 +399,6 @@ export interface TaskProgress {
   gameId: string;
   task: "verify" | "baseline" | "scan";
   progress: Progress;
-  /** The task ended; its progress bar goes away. */
   done?: boolean;
 }
 
@@ -421,6 +411,5 @@ export type SessionEvent =
       exitCode: number | null;
       exitHint: string | null;
       game: Game | null;
-      /** A short test run of the game's mods, not real play. */
       test: boolean;
     };
