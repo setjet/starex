@@ -2,9 +2,9 @@ import { X } from "../icons";
 import { createEffect, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { IconButton } from "./Button";
+import { t } from "../../lib/i18n";
 
 interface Props {
-  /** Plain text, or text with a highlighted part (then pass `label` for screen readers). */
   title: JSX.Element;
   label?: string;
   description?: JSX.Element;
@@ -12,19 +12,15 @@ interface Props {
   children: JSX.Element;
   footer?: JSX.Element;
   size?: "sm" | "md" | "lg" | "xl";
-  /** Blocks closing by Escape or a click outside while work is in progress. */
   busy?: boolean;
   class?: string;
   bare?: boolean;
 }
 
-/** The open dialogs, oldest first. A warning can open over another dialog (anti-cheat over
-    Properties); Escape belongs to the one on top. */
 const openDialogs: symbol[] = [];
 
 const focusable = 'button:not([disabled]), input:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])';
 
-/** A modal task. Focus moves into it, stays inside it, and returns to the trigger on close. */
 export function Dialog(props: Props) {
   let panel!: HTMLDivElement;
   const previous = document.activeElement as HTMLElement | null;
@@ -35,7 +31,6 @@ export function Dialog(props: Props) {
     if (!props.busy) props.onClose();
   };
 
-  // Escape closes from anywhere: focus can sit outside the panel after a native file dialog.
   const onEscape = (e: KeyboardEvent) => {
     if (e.key === "Escape" && !e.defaultPrevented && openDialogs[openDialogs.length - 1] === me) {
       e.preventDefault();
@@ -92,7 +87,7 @@ export function Dialog(props: Props) {
                   <p class="dialog-description">{props.description}</p>
                 </Show>
               </div>
-              <IconButton label="Close" size="sm" onClick={close} disabled={props.busy}>
+              <IconButton label={t("common.close")} size="sm" onClick={close} disabled={props.busy}>
                 <X />
               </IconButton>
             </header>
