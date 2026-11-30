@@ -20,7 +20,6 @@ export function dismiss(id: number) {
   setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), 200);
 }
 
-/** Shows a short message at the bottom of the window. Errors stay longer. */
 export function toast(title: string, options: { tone?: ToastTone; detail?: string; duration?: number } = {}) {
   const id = next++;
   const tone = options.tone ?? "neutral";
