@@ -1,10 +1,3 @@
-//! News and achievements for Steam games, from the Steam Web API.
-//!
-//! News needs nothing from the user. Achievements need a free Steam Web API key and the user's
-//! Steam ID (found automatically from the Steam client when it is installed), and the Steam
-//! profile's game details must be public. Starex sends only the game's app id, the key and the
-//! Steam ID, and only when a Steam game's page is open.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -17,9 +10,7 @@ const API: &str = "https://api.steampowered.com";
 pub struct NewsItem {
     pub gid: String,
     pub title: String,
-    /// The start of the post as plain text.
     pub summary: String,
-    /// Unix seconds.
     pub date: u64,
     pub source: String,
 }
@@ -46,10 +37,6 @@ struct RawNews {
     feedlabel: String,
 }
 
-/// The latest news posts for a Steam app.
-/// Whether a Steam game uses Valve Anti-Cheat, from its public store page details (the "Valve
-/// Anti-Cheat enabled" feature). VAC leaves nothing in the game's folder, so this is the only way
-/// to know. `None` when the store cannot say.
 pub async fn uses_vac(http: &reqwest::Client, app_id: u32) -> Option<bool> {
     let response: Value = http
         .get("https://store.steampowered.com/api/appdetails")
@@ -70,7 +57,6 @@ pub async fn uses_vac(http: &reqwest::Client, app_id: u32) -> Option<bool> {
     Some(vac_in(details))
 }
 
-/// Category 8 on the Steam store is "Valve Anti-Cheat enabled".
 fn vac_in(details: &Value) -> bool {
     details
         .pointer("/data/categories")
@@ -120,9 +106,7 @@ pub struct Achievement {
     pub icon: String,
     pub icon_gray: String,
     pub achieved: bool,
-    /// Unix seconds, when unlocked.
     pub unlocked_at: Option<u64>,
-    /// Share of all players who unlocked it, 0 to 100.
     pub percent: Option<f64>,
 }
 
@@ -131,11 +115,9 @@ pub struct Achievement {
 pub struct Achievements {
     pub total: usize,
     pub unlocked: usize,
-    /// Unlocked first (newest first), then locked (most common first).
     pub items: Vec<Achievement>,
 }
 
-/// The user's achievements in a Steam game.
 pub async fn achievements(
     http: &reqwest::Client,
     key: &str,
@@ -219,7 +201,6 @@ pub async fn achievements(
         })
         .collect();
 
-    // Global percentages are a nice extra; leave them out when Steam does not answer.
     let percents: HashMap<String, f64> = match get(
         "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
         vec![("gameid", app_id.to_string())],
@@ -274,19 +255,13 @@ pub async fn achievements(
     })
 }
 
-/// Play time Steam keeps for one game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Playtime {
-    /// All-time play time, in seconds.
     pub total_secs: u64,
-    /// Play time over the last two weeks, in seconds.
     pub recent_secs: u64,
-    /// Unix seconds, when Steam knows.
     pub last_played: Option<u64>,
 }
 
-/// Every game's play time on a Steam account (`IPlayerService/GetOwnedGames`): app id to play time.
-/// Needs a Web API key, and the profile's game details must be public.
 pub async fn playtime(http: &reqwest::Client, key: &str, steam_id: &str) -> Result<HashMap<u32, Playtime>, String> {
     let (key, steam_id) = (key.trim(), steam_id.trim());
     if key.is_empty() || steam_id.is_empty() {
@@ -315,7 +290,6 @@ pub async fn playtime(http: &reqwest::Client, key: &str, steam_id: &str) -> Resu
 }
 
 fn playtime_from(response: &Value) -> Result<HashMap<u32, Playtime>, String> {
-    // A private profile gets an empty answer rather than an error.
     let games = response
         .pointer("/response/games")
         .and_then(Value::as_array)
@@ -336,7 +310,6 @@ fn playtime_from(response: &Value) -> Result<HashMap<u32, Playtime>, String> {
         .collect())
 }
 
-/// Steam news is BBCode or HTML with links and images; keep a short plain-text summary.
 fn plain_text(contents: &str) -> String {
     let mut out = String::with_capacity(contents.len());
     let mut skip_until: Option<char> = None;
