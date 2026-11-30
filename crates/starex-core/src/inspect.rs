@@ -1,5 +1,3 @@
-//! Looks at a folder the user picked and works out what game it holds and how to start it.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,12 +9,10 @@ use crate::manifest::MANIFEST_FILE;
 use crate::pe::{Arch, HostSupport, PeProblem, Subsystem};
 use crate::util::{normalize, words};
 
-/// How deep to look for executables and artwork. Games rarely bury the main binary deeper.
 const EXE_DEPTH: usize = 6;
 const ART_DEPTH: usize = 3;
 const MAX_CANDIDATES: usize = 12;
 
-/// Folders that hold installers and runtimes, never the game itself.
 const SKIP_DIRS: &[&str] = &[
     "_commonredist",
     "commonredist",
@@ -38,7 +34,6 @@ const SKIP_DIRS: &[&str] = &[
     "$recycle.bin",
 ];
 
-/// Executables that ship with games but are not the game.
 const SKIP_EXE: &[&str] = &[
     "unins",
     "uninstall",
@@ -67,7 +62,6 @@ const SKIP_EXE: &[&str] = &[
     "redist",
 ];
 
-/// Files only games ship: engine runtimes, game SDKs and storefront libraries. Lower-case names.
 const GAME_FILES: &[&str] = &[
     "unityplayer.dll",
     "unityplayer.so",
@@ -102,9 +96,7 @@ const GAME_FILES: &[&str] = &[
     "soft_oal.dll",
     "sdl2.dll",
     "sdl3.dll",
-    // SDL's controller mappings, which source ports and decompilation ports ship.
     "gamecontrollerdb.txt",
-    // Files cracked and repacked games carry: Steam emulators and their settings.
     "steam_emu.ini",
     "smartsteamemu.ini",
     "steam_interfaces.txt",
@@ -113,12 +105,10 @@ const GAME_FILES: &[&str] = &[
     "onlinefix.ini",
     "onlinefix64.dll",
     "cream_api.ini",
-    // Construct games (often exported with NW.js, which looks like Chromium).
     "c2runtime.js",
     "c3runtime.js",
 ];
 
-/// Name starts of libraries that only games ship (FMOD, Bink, PhysX, SDL, OpenAL).
 const GAME_LIBRARY_PREFIXES: &[&str] = &[
     "fmod",
     "libfmod",
@@ -130,17 +120,12 @@ const GAME_LIBRARY_PREFIXES: &[&str] = &[
     "libopenal",
 ];
 
-/// Game data formats: engine packages, game archives, game video and game audio banks.
 const GAME_EXTENSIONS: &[&str] = &[
     "utoc", "ucas", "pck", "assets", "vpk", "bsp", "ba2", "bsa", "esm", "rpf", "forge", "cpk", "xnb", "rpa", "rpyc",
-    "rgssad", "rgss2a", "rgss3a", "bik", "bk2", "usm", "bnk", "wem", "fsb", "bank", "wad",
-    // Ports and more engines: Ship of Harkinian and other Torch ports, the Retro Engine (Sonic
-    // decompilations), id Tech 3 and 4, Frostbite, Defold.
-    "otr", "o2r", "rsdk", "pk3", "pk4", "cas", "arcd",
+    "rgssad", "rgss2a", "rgss3a", "bik", "bk2", "usm", "bnk", "wem", "fsb", "bank", "wad", "otr", "o2r", "rsdk", "pk3",
+    "pk4", "cas", "arcd",
 ];
 
-/// Files every Chromium, Electron and CEF app ships. Those apps also use `.pak` files, so a
-/// `.pak` only counts as game data in a folder without them.
 const CHROMIUM_FILES: &[&str] = &[
     "icudtl.dat",
     "v8_context_snapshot.bin",
@@ -149,16 +134,13 @@ const CHROMIUM_FILES: &[&str] = &[
     "libcef.so",
 ];
 
-/// What one file says about whether a folder holds a game.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Marker {
     Game,
-    /// A `.pak` archive: Unreal and id Tech games, but also Chromium resources.
     Pak,
     Chromium,
 }
 
-/// Game evidence gathered while walking a folder.
 #[derive(Default)]
 struct GameEvidence {
     game: std::cell::Cell<bool>,
@@ -181,7 +163,6 @@ impl GameEvidence {
     }
 }
 
-/// Folders that only games ship: anti-cheat, the Steam redistributables, Ren'Py's runtime.
 const GAME_DIRS: &[&str] = &[
     "easyanticheat",
     "eaanticheat",
@@ -189,15 +170,10 @@ const GAME_DIRS: &[&str] = &[
     "_commonredist",
     "directx",
     "renpy",
-    // Unreal Engine's game archives folder (Content/Paks), also in Unreal games that ship a
-    // Chromium-based browser, whose files would otherwise hide their .pak archives.
     "paks",
-    // The Goldberg Steam emulator's settings, in cracked games.
     "steam_settings",
 ];
 
-/// DLLs a game program loads directly: controllers, game audio and older game graphics APIs.
-/// Not `d3d11`/`d3d12`: Chromium and Electron programs load those too.
 const GAME_IMPORTS: &[&str] = &[
     "xinput",
     "dinput",
@@ -214,15 +190,11 @@ const GAME_IMPORTS: &[&str] = &[
     "sdl2.dll",
     "sdl3.dll",
     "unityplayer.dll",
-    // Vulkan: games and their ports draw with it directly; Chromium-based apps do not import it.
     "vulkan-1.dll",
 ];
 
-/// Words that mark a batch file as the game's launcher.
 const LAUNCH_WORDS: &[&str] = &["launch", "launcher", "start", "play", "run", "game"];
 
-/// Release-group and packaging tags found at the end of downloaded folder names. They are not
-/// part of the game's name, so they are dropped before looking the game up.
 const RELEASE_TAGS: &[&str] = &[
     "rune",
     "codex",
@@ -276,7 +248,6 @@ const RELEASE_TAGS: &[&str] = &[
     "drm",
 ];
 
-/// Words that make an executable less likely to be the one to start.
 const DEMOTE_WORDS: &[&str] = &[
     "server",
     "dedicated",
@@ -303,17 +274,13 @@ const DEMOTE_WORDS: &[&str] = &[
 pub struct FolderInspection {
     pub root: PathBuf,
     pub suggested_name: String,
-    /// Best first. The first one that is `runnable` is the suggested executable.
     pub candidates: Vec<ExecutableCandidate>,
     pub package: Option<PackageKind>,
     pub artwork: DetectedArtwork,
     pub has_manifest: bool,
     pub file_count: u64,
     pub total_bytes: u64,
-    /// Whether the folder holds a game and not some other program: engine files, game data,
-    /// game SDKs, or a program that loads game libraries. Only games can be added.
     pub looks_like_game: bool,
-    /// Plain-language findings the user should know about before adding the game.
     pub notes: Vec<Note>,
 }
 
@@ -321,7 +288,6 @@ pub struct FolderInspection {
 #[serde(rename_all = "camelCase")]
 pub struct ExecutableCandidate {
     pub path: PathBuf,
-    /// Path relative to the inspected folder, with `/` separators.
     pub relative: String,
     pub size: u64,
     pub format: Option<Format>,
@@ -336,11 +302,8 @@ pub struct ExecutableCandidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PackageKind {
-    /// Microsoft GDK layout (`MicrosoftGame.config`): Xbox PC and console builds use it.
     MicrosoftGdk,
-    /// MSIX / UWP layout (`AppxManifest.xml`).
     Msix,
-    /// Xbox console container files (`.xvc`), which only an Xbox can open.
     XboxContainer,
     Steam,
 }
@@ -397,10 +360,8 @@ pub fn inspect_folder(root: &Path) -> std::io::Result<FolderInspection> {
     let mut exes: Vec<(PathBuf, u64, usize)> = Vec::new();
     let mut art = ArtCollector::default();
     let mut xvc = false;
-    // A repack or installer: `setup.exe` next to its compressed `.bin` archives.
     let mut root_setup = false;
     let mut root_bins = 0u32;
-    // Also set by folders the walk skips (anti-cheat, redistributables), so it is shared.
     let evidence = GameEvidence::default();
 
     let mut walker = WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| {
@@ -411,7 +372,6 @@ pub fn inspect_folder(root: &Path) -> std::io::Result<FolderInspection> {
     });
     while let Some(entry) = walker.next() {
         let Ok(entry) = entry else { continue };
-        // A macOS app bundle is one program: offer it and do not look inside.
         if entry.file_type().is_dir()
             && entry.depth() > 0
             && entry.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
@@ -453,7 +413,6 @@ pub fn inspect_folder(root: &Path) -> std::io::Result<FolderInspection> {
             "exe" if entry.depth() <= EXE_DEPTH && !is_skipped_exe(path) => {
                 exes.push((path.to_path_buf(), size, entry.depth()));
             }
-            // Ports and fan patches often start through a batch file.
             "bat" | "cmd" if cfg!(windows) && entry.depth() <= EXE_DEPTH && !is_skipped_exe(path) => {
                 exes.push((path.to_path_buf(), size, entry.depth()));
             }
@@ -534,10 +493,8 @@ pub fn inspect_folder(root: &Path) -> std::io::Result<FolderInspection> {
         )),
         _ => {}
     }
-    // A console package note already explains why nothing here can run.
     let explained = !runnable && matches!(package, Some(PackageKind::XboxContainer | PackageKind::MicrosoftGdk));
     if explained {
-        // Nothing to add.
     } else if installer {
         notes.push(Note::new(
             NoteLevel::Error,
@@ -563,7 +520,6 @@ pub fn inspect_folder(root: &Path) -> std::io::Result<FolderInspection> {
             },
         ));
     } else if !looks_like_game && crate::TEST_BUILD.is_none() {
-        // Private test builds add any folder with a program, game or not, so they skip this.
         notes.push(Note::new(
             NoteLevel::Error,
             "This folder doesn't look like a game. Starex found no game engine, game data or game libraries here, so it can't be added.",
@@ -630,7 +586,6 @@ fn game_marker(path: &Path) -> Option<Marker> {
     }
 }
 
-/// A macOS app bundle holds its engine and data inside, where the main walk does not look.
 fn scan_bundle(bundle: &Path, evidence: &GameEvidence) {
     for entry in WalkDir::new(bundle).max_depth(EXE_DEPTH).into_iter().flatten() {
         if entry.file_type().is_dir() && is_game_dir(entry.path()) {
@@ -641,7 +596,6 @@ fn scan_bundle(bundle: &Path, evidence: &GameEvidence) {
     }
 }
 
-/// Whether a Windows program loads libraries that only games use (controllers, game audio).
 fn loads_game_libraries(path: &Path) -> bool {
     crate::pe::imports(path).is_ok_and(|dlls| {
         dlls.iter().any(|dll| {
@@ -656,8 +610,6 @@ fn loads_game_libraries(path: &Path) -> bool {
     })
 }
 
-/// On Linux and macOS: a native program or launch script (by name, or by the executable bit and
-/// a recognised header). Libraries are left out.
 fn is_native_program(path: &Path, entry: &walkdir::DirEntry) -> bool {
     let name = path
         .file_name()
@@ -759,7 +711,6 @@ fn score_candidate(
                 Some(Subsystem::Console) => -10,
                 _ => 0,
             };
-            // Prefer a native build over a Windows one that would need Wine.
             score += match host {
                 HostSupport::Native => 15,
                 HostSupport::Emulated => 8,
@@ -798,7 +749,6 @@ fn score_candidate(
     }
 }
 
-/// "grand_theft-auto.VI" -> "Grand Theft Auto VI".
 pub(crate) fn pretty_name(folder: &str) -> String {
     let cleaned = clean_release_name(folder);
     let source = if cleaned.trim().is_empty() {
@@ -806,8 +756,6 @@ pub(crate) fn pretty_name(folder: &str) -> String {
     } else {
         cleaned.as_str()
     };
-    // Names with spaces keep their dots and hyphens ("Half-Life 2", "S.T.A.L.K.E.R. 2");
-    // dotted or underscored names ("Elden.Ring", "grand_theft-auto") use them as spaces.
     let scene_style = !source.contains(' ');
     let spaced: String = source
         .chars()
@@ -839,11 +787,7 @@ pub(crate) fn pretty_name(folder: &str) -> String {
         .join(" ")
 }
 
-/// Drops what downloaded folder names add around a game's name: bracketed tags
-/// (`[FitGirl Repack]`, `(GOG)`), and trailing versions, build numbers and release groups
-/// (`.v1.12-RUNE`, `Build.12345-TENOKE`). Parentheses that are not tags, like `(Test)`, stay.
 fn clean_release_name(folder: &str) -> String {
-    // 1. Bracketed parts: [..] and {..} always, (..) only when everything inside is a tag.
     let mut kept = String::new();
     let mut chars = folder.chars().peekable();
     while let Some(c) = chars.next() {
@@ -881,15 +825,12 @@ fn clean_release_name(folder: &str) -> String {
         }
     }
 
-    // 2. Trailing versions, build numbers and release groups.
     let scene_style = !kept.trim().contains(' ');
     let is_separator = |ch: char| ch == ' ' || ch == '_' || (scene_style && (ch == '.' || ch == '-'));
     let mut words: Vec<&str> = kept.split(is_separator).filter(|w| !w.is_empty()).collect();
-    // A trailing " - Group" leaves a lone hyphen behind.
     let numeric = |w: &str| !w.is_empty() && w.chars().all(|ch| ch.is_ascii_digit());
     while let Some(last) = words.last().copied() {
         let lower = last.to_ascii_lowercase();
-        // "Hollow Path-EMPRESS": a group glued to the last word by a hyphen.
         if let Some((head, tail)) = last.rsplit_once('-')
             && !head.is_empty()
             && is_release_tag(tail)
@@ -907,7 +848,6 @@ fn clean_release_name(folder: &str) -> String {
             words.pop();
             continue;
         }
-        // A run of numbers after a version ("v1.12" split into "v1", "12") or after "Build".
         if numeric(last) {
             let mut start = words.len() - 1;
             while start > 0 && numeric(words[start - 1]) {
@@ -938,7 +878,6 @@ fn is_release_tag(word: &str) -> bool {
     RELEASE_TAGS.contains(&lower.as_str())
 }
 
-/// `v1`, `v1.12`, `V2.0.3`, or a dotted number like `1.0.2`.
 fn is_version(word: &str) -> bool {
     let lower = word.to_ascii_lowercase();
     let digits = lower.strip_prefix('v').unwrap_or(&lower);
@@ -953,14 +892,12 @@ fn is_year(word: &str) -> bool {
     word.len() == 4 && word.chars().all(|ch| ch.is_ascii_digit()) && (word.starts_with("19") || word.starts_with("20"))
 }
 
-/// Reads `DefaultDisplayName` from a GDK `MicrosoftGame.config` without a full XML parser.
 pub(crate) fn gdk_display_name(config: &Path) -> Option<String> {
     let text = fs::read_to_string(config).ok()?;
     let key = "DefaultDisplayName=\"";
     let start = text.find(key)? + key.len();
     let end = text[start..].find('"')? + start;
     let name = text[start..end].trim();
-    // Localised configs use "ms-resource:" references that are not human-readable.
     (!name.is_empty() && !name.starts_with("ms-resource")).then(|| name.to_owned())
 }
 
@@ -990,7 +927,6 @@ impl ArtCollector {
         } else {
             return;
         };
-        // Prefer the largest file: it is usually the highest resolution.
         if slot.as_ref().is_none_or(|(_, s)| size > *s) {
             *slot = Some((path.to_path_buf(), size));
         }
@@ -1153,15 +1089,12 @@ mod tests {
             found.notes
         );
 
-        // Anti-cheat folders are skipped by the walk but still mark a game.
         let other = dir.path().join("Shooter");
         fs::create_dir_all(other.join("EasyAntiCheat")).unwrap();
         fs::write(other.join("Shooter.exe"), fake_pe(0x8664, 2)).unwrap();
         assert!(inspect_folder(&other).unwrap().looks_like_game);
     }
 
-    /// Folders as cracked, repacked and ported games really come: each must be accepted as a
-    /// game, and the program Starex starts must be the game, not an uninstaller or crash reporter.
     #[test]
     fn accepts_cracked_repacked_and_ported_games() {
         let dir = tempfile::tempdir().unwrap();
@@ -1191,7 +1124,6 @@ mod tests {
             );
         };
 
-        // A cracked Unity game: a Steam emulator beside the game, and Unity's crash handler.
         let unity = dir.path().join("Hollow Path-EMPRESS");
         write(
             &unity,
@@ -1204,8 +1136,6 @@ mod tests {
         );
         check(&unity, "HollowPath.exe");
 
-        // An installed repack of an Unreal game that ships a Chromium-based browser (CEF), with
-        // the repacker's uninstaller and redistributables left in the folder.
         let unreal = dir.path().join("Starfall Rebels [FitGirl Repack]");
         write(
             &unreal,
@@ -1221,7 +1151,6 @@ mod tests {
         );
         check(&unreal, "Starfall.exe");
 
-        // A game cracked with the Goldberg emulator: only its settings folder gives it away.
         let goldberg = dir.path().join("Neon Drift");
         write(
             &goldberg,
@@ -1232,7 +1161,6 @@ mod tests {
         );
         check(&goldberg, "NeonDrift.exe");
 
-        // Ports built from decompiled console games.
         let harkinian = dir.path().join("Ship of Harkinian");
         write(&harkinian, &[("soh.exe", &big), ("oot.o2r", b"x"), ("soh.o2r", b"x")]);
         check(&harkinian, "soh.exe");
@@ -1248,7 +1176,6 @@ mod tests {
         write(&retro, &[("RSDKv3.exe", &big), ("Data.rsdk", b"x")]);
         check(&retro, "RSDKv3.exe");
 
-        // An RPG Maker MV game: built on NW.js, so it carries Chromium files too.
         let rpg = dir.path().join("Moonlit Tale");
         write(
             &rpg,
@@ -1300,7 +1227,6 @@ mod tests {
         assert_eq!(pretty_name("Hollow Path-EMPRESS"), "Hollow Path");
         assert_eq!(pretty_name("Hogwarts Legacy v1.0-RUNE"), "Hogwarts Legacy");
         assert_eq!(pretty_name("Spider-Man Remastered"), "Spider-Man Remastered");
-        // Names that are not release-style stay as they are.
         assert_eq!(pretty_name("Half-Life 2"), "Half-Life 2");
         assert_eq!(pretty_name("S.T.A.L.K.E.R. 2"), "S.T.A.L.K.E.R. 2");
         assert_eq!(pretty_name("GTA IV PC Port"), "GTA IV PC Port");
