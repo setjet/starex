@@ -1,31 +1,35 @@
 import { createResource, createSignal, For, Show } from "solid-js";
 import { api, errorText } from "../lib/api";
-import { bytes, count } from "../lib/format";
-import { launch, missingRuntimes, removeGame, restoreSaves, savesVersion, scan, scanReports, setDialog } from "../lib/store";
+import { bytes } from "../lib/format";
+import { launch, missingRuntimes, removeGame, restoreSaves, savesVersion, scan, scanReports, setDialog, store } from "../lib/store";
 import { toast } from "../lib/toast";
 import type { BackupReason, Game, Runtime } from "../lib/types";
-import { installUpdate, updater } from "../lib/updater";
-import { versionLabel } from "../lib/version";
+import { beam } from "../lib/beam";
+import { downloadUpdate, installUpdate, updater } from "../lib/updater";
+import { StarMark } from "./StarMark";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { storeLabels } from "./ImportDialog";
-import { Progress } from "./ui/Spinner";
+import { locale, t, tn } from "../lib/i18n";
 
 export function RemoveDialog(props: { game: Game }) {
   const [busy, setBusy] = createSignal(false);
+  const [deleteFiles, setDeleteFiles] = createSignal(false);
   const confirm = async () => {
     setBusy(true);
-    await removeGame(props.game.id);
+    await removeGame(props.game.id, !props.game.source && deleteFiles());
     setBusy(false);
     setDialog(null);
   };
   return (
     <Dialog
-      title={`Remove ${props.game.name}?`}
+      title={t("remove.title", { name: props.game.name })}
       description={
         props.game.source
-          ? `Starex forgets the game, its artwork and play time. It stays installed in ${storeLabels[props.game.source.store]}.`
-          : "Starex forgets the game, its artwork, play time and baseline. The game's files and your save backups stay on your drive."
+          ? t("remove.store", { store: storeLabels[props.game.source.store] })
+          : deleteFiles()
+            ? t(store.hostOs === "windows" ? "remove.ownRecycle" : "remove.ownDelete")
+            : t("remove.own")
       }
       onClose={() => setDialog(null)}
       busy={busy()}
@@ -34,68 +38,86 @@ export function RemoveDialog(props: { game: Game }) {
         <>
           <div class="dialog-footer-spacer" />
           <Button variant="secondary" onClick={() => setDialog(null)} data-autofocus>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button variant="destructive" loading={busy()} onClick={() => void confirm()}>
-            Remove
+            {t("remove.confirm")}
           </Button>
         </>
       }
     >
-      {null}
+      <Show when={!props.game.source}>
+        <label class="risk-confirm remove-files">
+          <input
+            type="checkbox"
+            checked={deleteFiles()}
+            disabled={busy()}
+            onChange={(e) => setDeleteFiles(e.currentTarget.checked)}
+          />
+          <span>{t("remove.deleteFiles")}</span>
+        </label>
+      </Show>
     </Dialog>
   );
 }
+
+const RESTART_HOLD_MS = 600;
 
 export function UpdateDialog() {
-  const update = () => updater.available();
-  const working = () => updater.status() === "downloading" || updater.status() === "installing";
-  return (
-    <Dialog
-      title={`Starex ${update()?.version ?? ""}`}
-      description={`You have ${versionLabel()}. Starex restarts to finish the update; running games keep running.`}
-      onClose={() => setDialog(null)}
-      busy={working()}
-      size="md"
-      footer={
-        <>
-          <div class="dialog-footer-spacer" />
-          <Button variant="secondary" onClick={() => setDialog(null)} disabled={working()}>
-            Later
-          </Button>
-          <Button variant="primary" loading={working()} onClick={() => void installUpdate()} data-autofocus>
-            {working()
-              ? updater.status() === "installing"
-                ? "Installing"
-                : "Downloading"
-              : updater.downloaded()
-                ? "Restart to update"
-                : "Install and restart"}
-          </Button>
-        </>
+  const [starting, setStarting] = createSignal(false);
+  const working = () => starting() || updater.status() === "downloading" || updater.status() === "installing";
+
+  const update = async (button: HTMLElement) => {
+    if (starting()) return;
+    setStarting(true);
+    if (!updater.downloaded()) {
+      void beam(button, "in");
+      if (!(await downloadUpdate({ report: true }))) {
+        setStarting(false);
+        return;
       }
-    >
-      <Show when={working()}>
-        <Progress value={updater.status() === "installing" ? null : updater.progress()} />
-      </Show>
+    }
+    const burst = beam(button, "out");
+    if (burst) {
+      await burst;
+      await new Promise((resolve) => setTimeout(resolve, RESTART_HOLD_MS));
+    }
+    await installUpdate();
+    setStarting(false);
+  };
+
+  return (
+    <Dialog title={t("update.title")} onClose={() => setDialog(null)} busy={working()} size="sm" bare class="update-popup">
+      <StarMark size={40} class="update-required-mark" />
+      <h2 class="update-required-title">{t("update.title")}</h2>
+      <p class="update-required-message">{t("update.message", { version: updater.available()?.version ?? "" })}</p>
+
       <Show when={updater.status() === "error"}>
-        <p class="callout" data-level="error">
-          <span>{updater.error()}</span>
+        <p class="update-required-note" data-tone="error">
+          {updater.error()}
         </p>
       </Show>
-      <div class="release-notes">{update()?.body?.trim() || "This release has no notes."}</div>
+
+      <div class="update-required-actions update-popup-actions">
+        <Button variant="secondary" full onClick={() => setDialog(null)} disabled={working()}>
+          {t("update.later")}
+        </Button>
+        <Button variant="primary" full loading={working()} onClick={(e) => void update(e.currentTarget)} data-autofocus>
+          {working()
+            ? updater.status() === "downloading"
+              ? t("update.downloadingButton", { n: Math.round(updater.progress() * 100) })
+              : t("update.installing")
+            : updater.downloaded()
+              ? t("update.restart")
+              : t("update.now")}
+        </Button>
+      </div>
     </Dialog>
   );
 }
 
-const reasonLabels: Record<BackupReason, string> = {
-  beforeLaunch: "Before first launch",
-  afterSession: "After playing",
-  manual: "Backed up by you",
-  beforeRestore: "Before a restore",
-};
+const reasonLabel = (reason: BackupReason) => t(`backup.${reason}` as const);
 
-/** Lists a game's save backups and restores one. */
 export function SavesDialog(props: { game: Game }) {
   const [backups] = createResource(
     () => [props.game.id, savesVersion()] as const,
@@ -113,36 +135,36 @@ export function SavesDialog(props: { game: Game }) {
 
   return (
     <Dialog
-      title="Restore saves"
-      description={`Puts ${props.game.name}'s save folder back the way it was. Your current saves are backed up first, so nothing is lost.`}
+      title={t("saves.title")}
+      description={t("saves.description", { name: props.game.name })}
       onClose={() => setDialog(null)}
       busy={busy()}
       size="md"
     >
-      <Show when={(backups() ?? []).length > 0} fallback={<p class="panel-note">No backups yet.</p>}>
+      <Show when={(backups() ?? []).length > 0} fallback={<p class="panel-note">{t("saves.none")}</p>}>
         <ul class="backup-list">
           <For each={backups()}>
             {(b) => (
               <li class="backup">
                 <div class="backup-copy">
-                  <span class="backup-when">{new Date(b.at * 1000).toLocaleString()}</span>
+                  <span class="backup-when">{new Date(b.at * 1000).toLocaleString(locale())}</span>
                   <span class="backup-detail">
-                    {reasonLabels[b.reason]} · {count(b.files, "file")} · {bytes(b.bytes)}
+                    {reasonLabel(b.reason)} · {tn("count.file", b.files)} · {bytes(b.bytes)}
                   </span>
                 </div>
                 <Show
                   when={confirming() === b.id}
                   fallback={
                     <Button size="sm" onClick={() => setConfirming(b.id)} disabled={busy()}>
-                      Restore
+                      {t("saves.restore")}
                     </Button>
                   }
                 >
                   <Button size="sm" variant="ghost" onClick={() => setConfirming(null)} disabled={busy()}>
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   <Button size="sm" variant="primary" loading={busy()} onClick={() => void restore(b.id)}>
-                    Confirm
+                    {t("saves.confirm")}
                   </Button>
                 </Show>
               </li>
@@ -154,13 +176,12 @@ export function SavesDialog(props: { game: Game }) {
   );
 }
 
-/** Asks before starting a game whose last virus scan found threats. */
 export function ThreatsDialog(props: { game: Game }) {
   const report = () => scanReports[props.game.id];
   return (
     <Dialog
-      title="Threats were found in this game"
-      description={`Your antivirus flagged ${count(props.game.lastScan?.threats ?? 0, "file")} in ${props.game.name}. Starting it could harm your computer.`}
+      title={t("threats.title")}
+      description={t("threats.description", { files: tn("count.file", props.game.lastScan?.threats ?? 0), name: props.game.name })}
       onClose={() => setDialog(null)}
       size="sm"
       footer={
@@ -169,17 +190,17 @@ export function ThreatsDialog(props: { game: Game }) {
             setDialog(null);
             void launch(props.game.id, { threats: true });
           }}>
-            Play anyway
+            {t("threats.playAnyway")}
           </Button>
           <div class="dialog-footer-spacer" />
           <Button variant="secondary" onClick={() => {
             setDialog(null);
             void scan(props.game.id);
           }}>
-            Scan again
+            {t("threats.scanAgain")}
           </Button>
           <Button variant="primary" onClick={() => setDialog(null)} data-autofocus>
-            Don't play
+            {t("threats.dontPlay")}
           </Button>
         </>
       }
@@ -187,12 +208,12 @@ export function ThreatsDialog(props: { game: Game }) {
       <Show when={report()?.threats.length}>
         <ul class="issue-list">
           <For each={report()?.threats}>
-            {(t) => (
+            {(threat) => (
               <li class="issue">
                 <span class="issue-kind" data-kind="missing">
-                  Threat
+                  {t("threats.threat")}
                 </span>
-                <span class="issue-path">{t.path}</span>
+                <span class="issue-path">{threat.path}</span>
               </li>
             )}
           </For>
@@ -202,7 +223,6 @@ export function ThreatsDialog(props: { game: Game }) {
   );
 }
 
-/** Before Play: runtimes the game needs that this computer is missing. */
 export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
   const [list, setList] = createSignal(props.runtimes);
   const [checking, setChecking] = createSignal(false);
@@ -213,7 +233,7 @@ export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
       await api.installRuntime(props.game.id, runtime.id);
       setStarted({ ...started(), [runtime.id]: true });
     } catch (e) {
-      toast("Could not start the installer", { tone: "danger", detail: errorText(e) });
+      toast(t("runtimes.installFailed"), { tone: "danger", detail: errorText(e) });
     }
   };
 
@@ -223,7 +243,7 @@ export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
     setChecking(false);
     if (missing.length === 0) {
       setDialog(null);
-      toast("Everything the game needs is installed", { tone: "success" });
+      toast(t("runtimes.allInstalled"), { tone: "success" });
       void launch(props.game.id, { threats: true, runtimes: true });
     } else {
       setList(missing);
@@ -232,8 +252,8 @@ export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
 
   return (
     <Dialog
-      title="Install what this game needs"
-      description={`${props.game.name} uses ${list().length === 1 ? "a runtime" : "runtimes"} this computer does not have yet. Without ${list().length === 1 ? "it" : "them"}, the game will most likely not start.`}
+      title={t("runtimes.title")}
+      description={t(list().length === 1 ? "runtimes.descriptionOne" : "runtimes.descriptionMany", { name: props.game.name })}
       onClose={() => setDialog(null)}
       size="md"
       footer={
@@ -245,11 +265,11 @@ export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
               void launch(props.game.id, { threats: true, runtimes: true });
             }}
           >
-            Play anyway
+            {t("threats.playAnyway")}
           </Button>
           <div class="dialog-footer-spacer" />
           <Button variant="primary" loading={checking()} onClick={() => void checkAgain()} data-autofocus>
-            Check again
+            {t("runtimes.checkAgain")}
           </Button>
         </>
       }
@@ -262,14 +282,14 @@ export function RuntimesDialog(props: { game: Game; runtimes: Runtime[] }) {
                 <span class="backup-when">{runtime.name}</span>
                 <span class="backup-detail">
                   {started()[runtime.id]
-                    ? "Finish the installer, then choose Check again."
+                    ? t("runtimes.finish")
                     : runtime.installer
-                      ? "Installer included with the game"
-                      : "Download from Microsoft"}
+                      ? t("runtimes.included")
+                      : t("runtimes.microsoft")}
                 </span>
               </div>
               <Button size="sm" variant={started()[runtime.id] ? "ghost" : "secondary"} onClick={() => void install(runtime)}>
-                {runtime.installer ? "Install" : "Download"}
+                {runtime.installer ? t("runtimes.install") : t("runtimes.download")}
               </Button>
             </li>
           )}
