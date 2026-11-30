@@ -1,8 +1,3 @@
-//! Finds games that other launchers installed: Steam, Epic Games, GOG and the Xbox app.
-//!
-//! Only local files (and on Windows, the registry) are read. Nothing goes online, and nothing in
-//! the other launchers is changed.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +9,6 @@ use walkdir::WalkDir;
 use crate::inspect;
 use crate::model::{Artwork, Game, Store, StoreRef};
 
-/// A game another launcher installed, ready to add to the library.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundGame {
@@ -22,13 +16,10 @@ pub struct FoundGame {
     pub name: String,
     pub install_dir: PathBuf,
     pub executable: PathBuf,
-    /// Artwork the launcher keeps on disk (Steam's library images) or the game folder ships.
     pub artwork: Artwork,
-    /// Already in the Starex library (same folder or same store id).
     pub in_library: bool,
 }
 
-/// A game a launcher lists, before Starex has picked the program to start.
 struct Listed {
     source: StoreRef,
     name: String,
@@ -37,8 +28,6 @@ struct Listed {
     artwork: Artwork,
 }
 
-/// Every installed game Starex can find, from one launcher or (with `None`) all of them, sorted
-/// by name. `library` marks the ones already added.
 pub fn scan(library: &[Game], only: Option<Store>) -> Vec<FoundGame> {
     let wants = |store: Store| only.is_none_or(|o| o == store);
     let mut listed = Vec::new();
@@ -70,10 +59,6 @@ pub fn scan(library: &[Game], only: Option<Store>) -> Vec<FoundGame> {
     found
 }
 
-/// Picks the program when the launcher does not say, fills in artwork the game folder ships, and
-/// names games the launcher lists without a name. Steam and Epic start their games themselves, so
-/// one of theirs stays even when Starex cannot tell which program is the game; GOG and Xbox games
-/// start from their program, so those without one this computer can run are left out.
 fn resolve(mut game: Listed) -> Option<FoundGame> {
     if !game.install_dir.is_dir() {
         return None;
@@ -91,7 +76,6 @@ fn resolve(mut game: Listed) -> Option<FoundGame> {
             inspection = found;
             match program {
                 Some(path) => path,
-                // The folder stands in for the program: Starex follows the game by its folder.
                 None if launcher_starts_it => game.install_dir.clone(),
                 None => return None,
             }
@@ -125,8 +109,6 @@ fn resolve(mut game: Listed) -> Option<FoundGame> {
     })
 }
 
-/// A readable title from an install folder: "ManifoldGarden" becomes "Manifold Garden",
-/// "DOOMEternal" becomes "DOOM Eternal". The new Epic Games Launcher lists games without a name.
 fn title_from_folder(folder: &str) -> String {
     let chars: Vec<char> = folder.chars().collect();
     let mut spaced = String::with_capacity(folder.len() + 8);
@@ -134,7 +116,6 @@ fn title_from_folder(folder: &str) -> String {
         if i > 0 && c.is_ascii_uppercase() {
             let prev = chars[i - 1];
             let next_lower = chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
-            // A word starts at "aB" or at the last capital of a run followed by lowercase ("DOOMEt").
             if prev.is_ascii_lowercase() || prev.is_ascii_digit() || (prev.is_ascii_uppercase() && next_lower) {
                 spaced.push(' ');
             }
@@ -144,7 +125,6 @@ fn title_from_folder(folder: &str) -> String {
     inspect::pretty_name(&spaced)
 }
 
-/// Whether a launcher is installed on this computer, so Starex can find its games.
 pub fn launcher_installed(store: Store) -> bool {
     match store {
         Store::Steam => steam_root().is_some(),
@@ -153,8 +133,6 @@ pub fn launcher_installed(store: Store) -> bool {
     }
 }
 
-/// Whether the system can hand a launcher its launch link. On Windows a link nobody registered
-/// would open the "How do you want to open this?" prompt instead of the game, so ask first.
 pub fn launcher_can_start(store: Store) -> bool {
     #[cfg(windows)]
     {
@@ -171,9 +149,6 @@ pub fn launcher_can_start(store: Store) -> bool {
     }
 }
 
-/// The link that asks a game's launcher to start it, for Steam and Epic games. Other games (GOG,
-/// Xbox) start from their own program. The launcher then handles updates, cloud saves, its
-/// overlay and copy protection, as when the game is started from it.
 pub fn launch_url(source: &StoreRef) -> Option<String> {
     let id = source.id.trim();
     match source.store {
@@ -188,8 +163,6 @@ pub fn launch_url(source: &StoreRef) -> Option<String> {
     }
 }
 
-/// The ids of games imported from a launcher that the launcher no longer has installed: the game
-/// was uninstalled there, or its folder is gone.
 pub fn not_installed(games: &[Game]) -> Vec<String> {
     let steam: Option<HashSet<String>> = steam_root().map(|root| steam_installed_ids(&root));
     let epic: Option<HashSet<String>> = launcher_installed(Store::Epic).then(|| {
@@ -215,7 +188,6 @@ pub fn not_installed(games: &[Game]) -> Vec<String> {
         .collect()
 }
 
-/// The key that names a launcher's game across imports and removals: "steam:570".
 pub fn store_key(source: &StoreRef) -> String {
     let store = match source.store {
         Store::Steam => "steam",
@@ -226,12 +198,10 @@ pub fn store_key(source: &StoreRef) -> String {
     format!("{store}:{}", source.id)
 }
 
-/// The app name in an Epic id, which is "namespace:item:app" or just "app".
 fn epic_app_name(id: &str) -> &str {
     id.rsplit(':').next().unwrap_or(id)
 }
 
-/// The Steam app id of a game: from its import, or the `steam_appid.txt` many Steam games ship.
 pub fn steam_app_id(game: &Game) -> Option<u32> {
     if let Some(source) = &game.source
         && source.store == Store::Steam
@@ -245,13 +215,9 @@ pub fn steam_app_id(game: &Game) -> Option<u32> {
     })
 }
 
-// Steam -------------------------------------------------------------------------------------
-
-/// Apps Steam installs that are not games: runtimes, Proton, redistributables, SteamVR.
 const STEAM_TOOLS: &[u32] = &[228980, 1070560, 1391110, 1628350, 250820, 1826330];
 const STEAM_TOOL_PREFIXES: &[&str] = &["proton", "steam linux runtime", "steamworks", "steamvr"];
 
-/// Where Steam is installed.
 pub fn steam_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(windows)]
@@ -275,7 +241,6 @@ pub fn steam_root() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.join("steamapps").is_dir())
 }
 
-/// The Steam account last signed in on this computer.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SteamAccount {
@@ -283,14 +248,10 @@ pub struct SteamAccount {
     pub name: String,
 }
 
-/// When each game was last played, from the Steam client's own records for an account
-/// (`userdata/<account>/config/localconfig.vdf`): app id to Unix seconds. Steam keeps no play time
-/// there that Starex relies on; that comes from the Steam Web API.
 pub fn steam_last_played(steam_id: &str) -> HashMap<u32, u64> {
     let Some(root) = steam_root() else {
         return HashMap::new();
     };
-    // The folder is named by the account id: the SteamID64 minus the individual-account base.
     let Some(account) = steam_id
         .trim()
         .parse::<u64>()
@@ -349,7 +310,6 @@ fn steam_libraries(root: &Path) -> Vec<PathBuf> {
         if !key.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
-        // Newer files hold a block with "path"; older ones the path itself.
         let path = match entry {
             Vdf::Text(path) => Some(path.as_str()),
             Vdf::Map(_) => entry.text("path"),
@@ -404,9 +364,6 @@ fn steam_games(root: &Path) -> Vec<Listed> {
     games
 }
 
-/// Whether Steam has the game on disk: fully installed (StateFlags bit 4), or an installed game
-/// waiting for, or in the middle of, an update (bits 2, 256, 512, 1024). An update clears bit 4
-/// while the game stays on disk; a first download has no installed depots yet.
 fn steam_playable(state: &Vdf) -> bool {
     let flags = state
         .text("StateFlags")
@@ -420,7 +377,6 @@ fn steam_playable(state: &Vdf) -> bool {
     updating && has_depots
 }
 
-/// The app ids of every game Steam lists with its folder still on disk, whatever its update state.
 fn steam_installed_ids(root: &Path) -> HashSet<String> {
     let mut ids = HashSet::new();
     for library in steam_libraries(root) {
@@ -450,13 +406,9 @@ fn steam_installed_ids(root: &Path) -> HashSet<String> {
     ids
 }
 
-/// The library images Steam keeps on disk: `librarycache/<appid>/...` in current versions, or
-/// `librarycache/<appid>_...` in older ones.
 fn steam_artwork(root: &Path, app_id: &str) -> Artwork {
     let cache = root.join("appcache/librarycache");
     let folder = cache.join(app_id);
-    // Files can sit in a hash-named subfolder, and a client in another language may add its name
-    // ("library_600x900_japanese.jpg"). Exact names win over localized ones.
     let files: Vec<PathBuf> = WalkDir::new(&folder)
         .max_depth(2)
         .into_iter()
@@ -493,7 +445,6 @@ fn steam_artwork(root: &Path, app_id: &str) -> Artwork {
             .cloned()
             .or_else(|| flat.iter().map(|n| cache.join(n)).find(|p| p.is_file()))
     };
-    // The icon is the one file named by its hash.
     let icon = fs::read_dir(&folder).ok().and_then(|entries| {
         entries.flatten().map(|e| e.path()).find(|p| {
             p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg"))
@@ -515,10 +466,6 @@ fn steam_artwork(root: &Path, app_id: &str) -> Artwork {
     }
 }
 
-// Epic Games --------------------------------------------------------------------------------
-
-/// Every game the Epic Games Launcher lists, from the classic launcher's `.item` manifests and
-/// the new launcher's `installations.jsonl` (it replaced the manifests in 2026).
 fn epic_listed() -> Vec<Listed> {
     let mut games = Vec::new();
     if let Some(dir) = epic_manifests_dir() {
@@ -532,7 +479,6 @@ fn epic_listed() -> Vec<Listed> {
     games
 }
 
-/// The classic launcher's manifests: `<AppDataPath>\Manifests`, from the registry, or the default.
 fn epic_manifests_dir() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(windows)]
@@ -553,8 +499,6 @@ fn epic_manifests_dir() -> Option<PathBuf> {
     candidates.into_iter().find(|d| d.is_dir())
 }
 
-/// The new launcher's install log: `<AppDataPath>\installations.jsonl`, where `AppDataPath` (in
-/// the user's registry) is `%LOCALAPPDATA%\com.epicgames.eglv2` by default.
 fn epic_installations_file() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(windows)]
@@ -576,9 +520,6 @@ fn epic_installations_file() -> Option<PathBuf> {
     candidates.into_iter().find(|f| f.is_file())
 }
 
-/// Reads the new launcher's install log. It only grows: an install writes a line when it starts
-/// (`"complete": false`) and another when it finishes, so the last line of each `installationId`
-/// is its current state. The log has no game names; `resolve` names them from their folder.
 fn epic_installations(log: &str) -> Vec<Listed> {
     let mut latest: Vec<(String, serde_json::Value)> = Vec::new();
     for line in log.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -586,7 +527,7 @@ fn epic_installations(log: &str) -> Vec<Listed> {
             continue;
         };
         let Some(id) = entry.get("installationId").and_then(|v| v.as_str()).map(str::to_owned) else {
-            continue; // The header line.
+            continue;
         };
         match latest.iter_mut().find(|(known, _)| *known == id) {
             Some(slot) => slot.1 = entry,
@@ -640,13 +581,11 @@ fn epic_game(manifest: &str) -> Option<Listed> {
     if item.get("bIsIncompleteInstall").and_then(|v| v.as_bool()) == Some(true) {
         return None;
     }
-    // Add-ons (DLC) name the game they belong to.
     if let (Some(main), Some(app)) = (text("MainGameAppName"), text("AppName"))
         && main != app
     {
         return None;
     }
-    // The Unreal Engine and other tools are listed too; keep games only.
     if let Some(categories) = item.get("AppCategories").and_then(|v| v.as_array())
         && !categories.iter().any(|c| c.as_str() == Some("games"))
     {
@@ -654,7 +593,6 @@ fn epic_game(manifest: &str) -> Option<Listed> {
     }
     let install_dir = PathBuf::from(text("InstallLocation")?);
     let executable = text("LaunchExecutable").map(|exe| install_dir.join(exe));
-    // The launcher starts a game by "namespace:item:app", the form its own shortcuts use.
     let app = text("AppName")?;
     let id = match (text("CatalogNamespace"), text("CatalogItemId")) {
         (Some(namespace), Some(item)) => format!("{namespace}:{item}:{app}"),
@@ -669,8 +607,6 @@ fn epic_game(manifest: &str) -> Option<Listed> {
     })
 }
 
-// GOG ---------------------------------------------------------------------------------------
-
 #[cfg(windows)]
 fn gog_games() -> Vec<Listed> {
     use registry::Root;
@@ -679,7 +615,6 @@ fn gog_games() -> Vec<Listed> {
         for id in registry::subkeys(Root::LocalMachine, base) {
             let key = format!(r"{base}\{id}");
             let value = |name: &str| registry::string(Root::LocalMachine, &key, name).filter(|v| !v.trim().is_empty());
-            // DLC share their game's folder and say which game they belong to.
             if value("dependsOn").is_some() {
                 continue;
             }
@@ -706,10 +641,6 @@ fn gog_games() -> Vec<Listed> {
     Vec::new()
 }
 
-// Xbox app ----------------------------------------------------------------------------------
-
-/// Games the Xbox app installed to `<drive>:\XboxGames`. Only builds whose program Windows lets
-/// other launchers start are found; protected ones have no readable executable.
 fn xbox_games() -> Vec<Listed> {
     if !cfg!(windows) {
         return Vec::new();
@@ -743,7 +674,6 @@ fn xbox_games() -> Vec<Listed> {
     games
 }
 
-/// The program a GDK `MicrosoftGame.config` starts (`<Executable Name="Game.exe" ...>`).
 fn gdk_executable(config: &Path) -> Option<String> {
     let text = fs::read_to_string(config).ok()?;
     let tag = text.find("<Executable ")?;
@@ -754,17 +684,12 @@ fn gdk_executable(config: &Path) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-// Helpers -----------------------------------------------------------------------------------
-
-/// A path in a form that compares the way the system does.
 fn path_key(path: &Path) -> String {
     let s = path.to_string_lossy().replace('/', "\\");
     let s = s.trim_end_matches('\\');
     if cfg!(windows) { s.to_lowercase() } else { s.to_owned() }
 }
 
-/// Valve's KeyValues text format (`.vdf`, `.acf`): quoted keys followed by a quoted value or a
-/// `{ ... }` block.
 #[derive(Debug)]
 enum Vdf {
     Text(String),
@@ -870,7 +795,6 @@ fn parse_entries(tokens: &mut impl Iterator<Item = Token>) -> Vec<(String, Vdf)>
     entries
 }
 
-/// Reading the Windows registry, for where Steam and GOG games are installed.
 #[cfg(windows)]
 mod registry {
     use windows::Win32::Foundation::ERROR_SUCCESS;
@@ -883,7 +807,6 @@ mod registry {
     pub enum Root {
         CurrentUser,
         LocalMachine,
-        /// Link schemes (`steam://`) and file types, from the user's and the machine's settings.
         Classes,
     }
 
@@ -895,7 +818,6 @@ mod registry {
         }
     }
 
-    /// A text value, or `None` when the key or value is missing.
     pub fn string(root: Root, key: &str, value: &str) -> Option<String> {
         let (key, value) = (HSTRING::from(key), HSTRING::from(value));
         let mut size = 0u32;
@@ -925,7 +847,6 @@ mod registry {
         Some(String::from_utf16_lossy(&buffer[..len]))
     }
 
-    /// The names of a key's subkeys.
     pub fn subkeys(root: Root, key: &str) -> Vec<String> {
         let mut handle = HKEY::default();
         // SAFETY: `handle` receives an open key, closed below.
@@ -1034,7 +955,6 @@ mod tests {
         assert!(epic_game(partial).is_none());
     }
 
-    /// Link schemes are read from the registry's default value, which every Windows has for .exe.
     #[cfg(windows)]
     #[test]
     fn reads_link_handlers_from_the_registry() {
@@ -1113,8 +1033,6 @@ mod tests {
         });
         assert_eq!(steam_app_id(&game), Some(570));
     }
-    /// The new Epic Games Launcher's log, as reported for version 0.115 (BoilR issue 641): a header
-    /// line, then a "started" and a "finished" line per install.
     #[test]
     fn reads_the_new_epic_install_log() {
         let dir = tempfile::tempdir().unwrap();
@@ -1142,7 +1060,6 @@ mod tests {
         );
         assert_eq!(game.install_dir, garden);
         assert!(game.executable.as_ref().unwrap().ends_with("ManifoldGarden.exe"));
-        // The exact link reported to start this game with the new launcher.
         assert_eq!(
             launch_url(&game.source).as_deref(),
             Some(
@@ -1150,7 +1067,6 @@ mod tests {
             )
         );
 
-        // The log has no names: the folder gives one.
         fs::create_dir_all(&garden).unwrap();
         fs::write(garden.join("ManifoldGarden.exe"), b"MZ").unwrap();
         let found = resolve(games.into_iter().next().unwrap()).unwrap();
@@ -1197,7 +1113,6 @@ mod tests {
         fs::create_dir_all(root.join("steamapps")).unwrap();
         let second = dir.path().join("SteamLibrary");
         let escaped = |p: &Path| p.display().to_string().replace('\\', "\\\\");
-        // Current clients: a block per library with its apps.
         fs::write(
             root.join("steamapps/libraryfolders.vdf"),
             format!(
@@ -1208,7 +1123,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(steam_libraries(&root).len(), 2);
-        // Older clients: "LibraryFolders" with plain paths next to bookkeeping values.
         fs::write(
             root.join("steamapps/libraryfolders.vdf"),
             format!(
@@ -1240,7 +1154,6 @@ mod tests {
         );
         assert!(art.logo.unwrap().ends_with("logo_schinese.png"));
 
-        // The exact name wins over a localized one.
         fs::write(app.join("library_600x900.jpg"), b"x").unwrap();
         assert!(
             steam_artwork(root, "570")
