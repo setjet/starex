@@ -1,19 +1,9 @@
-/*
- * Starex design tokens.
- *
- * The palette, type scale, radii and motion follow Burn's design language: neutral near-black
- * surfaces, hairline borders, a light action colour and one blue accent. Every palette colour
- * comes from this file; component styles only add translucent shades of white and black.
- */
-/* The dark palette. Big Picture, the launch animation and the text on a game's banner keep it in
-   every theme; the light palette (light.css) replaces it everywhere else. */
 :root,
 .bp,
 .splash,
 .hero-content {
   color-scheme: dark;
 
-  /* Surfaces, from the window frame up. */
   --sx-bg-frame: #0d0d0d;
   --sx-bg-canvas: #1a1a1a;
   --sx-bg-sunken: #141414;
@@ -26,7 +16,6 @@
   --sx-hover: rgba(255, 255, 255, 0.06);
   --sx-pressed: rgba(255, 255, 255, 0.09);
 
-  /* Frosted controls that sit on top of artwork. */
   --sx-glass: rgba(20, 20, 20, 0.46);
   --sx-glass-hover: rgba(40, 40, 40, 0.62);
   --sx-glass-border: rgba(255, 255, 255, 0.12);
@@ -37,7 +26,6 @@
   --sx-border-focus: #979797;
   --sx-ring: rgba(255, 255, 255, 0.1);
 
-  /* Text. */
   --sx-text-primary: #ffffff;
   --sx-text-secondary: #dcdcdc;
   --sx-text-muted: #979797;
@@ -45,7 +33,6 @@
   --sx-text-placeholder: #7a7a7a;
   --sx-text-on-light: #141414;
 
-  /* The single most important action in a context uses the light surface. */
   --sx-action: #f0f0f0;
   --sx-action-hover: #ffffff;
   --sx-action-text: #141414;
@@ -62,7 +49,6 @@
   --sx-info-soft: rgba(116, 185, 255, 0.14);
   --sx-window-close: #c42b1c;
 
-  /* Burn's spectrum wash, used for generated artwork and the logo glow. */
   --sx-wash-mint: #6fffc4;
   --sx-wash-blue: #6db8ff;
   --sx-wash-violet: #bb66ff;
@@ -77,18 +63,15 @@
 }
 
 :root {
-  /* The accent and Play colours, the same in every theme. Settings > Appearance overrides them. */
   --sx-accent: #007cf7;
   --sx-accent-hover: #1f8fff;
   --sx-accent-text: #42a0ff;
   --sx-accent-soft: rgba(0, 124, 247, 0.16);
 
-  /* Play: Burn's blue action button. */
   --sx-play: #007cf7;
   --sx-play-hover: #1f8fff;
   --sx-play-text: #ffffff;
 
-  /* Type. */
   --sx-font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --sx-font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
   --sx-text-xs: 12px;
@@ -108,7 +91,6 @@
   --sx-tracking-display: -0.025em;
   --sx-tracking-caps: 0.06em;
 
-  /* Space and size. */
   --sx-space-0-5: 2px;
   --sx-space-1: 4px;
   --sx-space-1-5: 6px;
@@ -146,7 +128,6 @@
   --sx-titlebar: 40px;
   --sx-sidebar: 264px;
 
-  /* Motion: short, eased out, and off when the user asks for less. */
   --sx-duration-fast: 120ms;
   --sx-duration-normal: 160ms;
   --sx-duration-slow: 240ms;
