@@ -1,7 +1,6 @@
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 
-// Tauri serves the UI from a fixed port in development and from `dist/` in release builds.
 export default defineConfig({
   plugins: [solid()],
   clearScreen: false,
