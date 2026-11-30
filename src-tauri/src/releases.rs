@@ -1,12 +1,9 @@
-//! Release notes for the changelog, read from Starex's GitHub releases.
-
 use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 const API: &str = "https://api.github.com/repos/setjet/starex/releases?per_page=30";
-/// The last list GitHub sent, in the data folder, shown when GitHub can't be reached.
 const KEPT: &str = "changelog.json";
 
 #[derive(Deserialize)]
@@ -22,7 +19,6 @@ struct GithubRelease {
     prerelease: bool,
 }
 
-/// One published version, newest first.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
@@ -30,14 +26,10 @@ pub struct Release {
     name: String,
     notes: String,
     url: String,
-    /// RFC 3339, as GitHub sends it.
     published_at: Option<String>,
     prerelease: bool,
 }
 
-/// Every published release of Starex, newest first. An empty list when there are none yet.
-/// Each good answer is kept in `data_dir`; when GitHub can't be reached or is limiting
-/// requests, the kept list is shown instead of an error.
 pub async fn fetch(http: &reqwest::Client, data_dir: &Path) -> Result<Vec<Release>, String> {
     let kept = data_dir.join(KEPT);
     match fetch_fresh(http).await {
@@ -95,7 +87,6 @@ async fn fetch_fresh(http: &reqwest::Client) -> Result<Vec<Release>, String> {
 mod tests {
     use super::*;
 
-    /// A client whose every request fails, as if offline.
     fn offline() -> reqwest::Client {
         reqwest::Client::builder()
             .proxy(reqwest::Proxy::all("http://127.0.0.1:9").unwrap())
