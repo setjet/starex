@@ -3,7 +3,6 @@ import { fileUrl } from "../lib/api";
 import { generatedArt, monogram } from "../lib/art";
 import type { Game } from "../lib/types";
 
-/** An image that fades in once decoded and falls back when it fails to load. */
 export function FadeImage(props: { src?: string; alt?: string; class?: string; fallback?: JSX.Element; draggable?: boolean }) {
   const [state, setState] = createSignal<"loading" | "ready" | "failed">("loading");
   return (
@@ -22,7 +21,6 @@ export function FadeImage(props: { src?: string; alt?: string; class?: string; f
   );
 }
 
-/** Square icon: the game's icon, else a crop of its cover, else a monogram on generated art. */
 export function GameIcon(props: { game: Game; size?: number; class?: string }) {
   const src = () => fileUrl(props.game.artwork.icon ?? props.game.artwork.cover ?? props.game.artwork.banner);
   return (
@@ -36,7 +34,6 @@ export function GameIcon(props: { game: Game; size?: number; class?: string }) {
   );
 }
 
-/** Portrait cover for the library grid. */
 export function GameCover(props: { game: Game }) {
   return (
     <div class="game-cover" style={{ background: generatedArt(props.game.name) }}>
