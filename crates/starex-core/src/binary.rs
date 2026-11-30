@@ -1,13 +1,3 @@
-//! Recognises the programs Starex can start on each platform.
-//!
-//! | Format | Runs on |
-//! | --- | --- |
-//! | Windows PE (`.exe`) | Windows natively; Linux and macOS through Wine |
-//! | ELF | Linux |
-//! | Mach-O and `.app` bundles | macOS (x64 programs through Rosetta on Apple silicon) |
-//! | Scripts starting with `#!` | Linux and macOS |
-//! | Batch launchers (`.bat`, `.cmd`) | Windows |
-
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,7 +14,6 @@ pub enum Format {
     MachO,
     AppBundle,
     Script,
-    /// A Windows batch launcher (`.bat` or `.cmd`), run by the command prompt.
     Batch,
 }
 
@@ -33,13 +22,10 @@ pub enum Format {
 pub struct Binary {
     pub format: Format,
     pub arch: Arch,
-    /// Windows programs only: window or console.
     pub subsystem: Option<Subsystem>,
-    /// A library (DLL, shared object) rather than a program.
     pub is_library: bool,
 }
 
-/// Reads enough of `path` to know what kind of program it is.
 pub fn probe(path: &Path) -> Result<Binary, PeProblem> {
     if is_app_bundle(path) {
         let inner = app_executable(path).ok_or(PeProblem::NotExecutable)?;
@@ -118,7 +104,6 @@ pub fn probe(path: &Path) -> Result<Binary, PeProblem> {
                 is_library,
             });
         }
-        // A universal binary holds several architectures, normally including this Mac's.
         if magic_be == 0xcafe_babe && u32::from_be_bytes([head[4], head[5], head[6], head[7]]) < 20 {
             return Ok(Binary {
                 format: Format::MachO,
@@ -139,7 +124,6 @@ pub fn probe(path: &Path) -> Result<Binary, PeProblem> {
     Err(PeProblem::NotExecutable)
 }
 
-/// Whether this computer can run `binary`, and how.
 pub fn support(binary: &Binary) -> HostSupport {
     support_on(std::env::consts::OS, std::env::consts::ARCH, binary)
 }
@@ -169,7 +153,6 @@ pub(crate) fn support_on(os: &str, host_arch: &str, binary: &Binary) -> HostSupp
     }
 }
 
-/// A `.bat` or `.cmd` file: how ports and fan patches often start a game on Windows.
 pub fn is_batch(path: &Path) -> bool {
     path.is_file()
         && path
@@ -181,8 +164,6 @@ fn is_app_bundle(path: &Path) -> bool {
     path.is_dir() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
 }
 
-/// The program inside a macOS `.app` bundle: `CFBundleExecutable` from `Info.plist`, or the
-/// only file in `Contents/MacOS`.
 pub fn app_executable(bundle: &Path) -> Option<PathBuf> {
     let macos = bundle.join("Contents").join("MacOS");
     if let Ok(plist) = std::fs::read_to_string(bundle.join("Contents").join("Info.plist")) {
@@ -202,7 +183,6 @@ pub fn app_executable(bundle: &Path) -> Option<PathBuf> {
     files.next().is_none().then_some(first)
 }
 
-/// What a launcher shows for how a program runs here.
 pub fn runs_via(binary: &Binary) -> Option<&'static str> {
     match support(binary) {
         HostSupport::Emulated if cfg!(target_os = "macos") => Some("Rosetta"),
