@@ -15,17 +15,12 @@ struct LibraryFile {
     games: Vec<Game>,
 }
 
-/// The user's game library, persisted as `library.json` in the Starex data folder.
-///
-/// Every change is written to disk before the call returns.
 pub struct Library {
     path: PathBuf,
     games: Vec<Game>,
 }
 
 impl Library {
-    /// Opens the library at `path`. A missing file is an empty library. A file that cannot be
-    /// parsed is moved aside to `library.corrupt-<time>.json` so the user's data is never lost.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
         let games = match read_json::<LibraryFile>(&path) {
@@ -54,7 +49,6 @@ impl Library {
         self.games.iter().find(|g| g.id == id).ok_or(Error::GameNotFound)
     }
 
-    /// Adds a game and returns it.
     pub fn add(&mut self, new: NewGame) -> Result<Game> {
         let name = new.name.trim();
         if name.is_empty() {
@@ -99,7 +93,6 @@ impl Library {
         Ok(game)
     }
 
-    /// Applies a user edit.
     pub fn patch(&mut self, id: &str, patch: GamePatch) -> Result<Game> {
         if let Some(name) = &patch.name
             && name.trim().is_empty()
@@ -182,7 +175,6 @@ impl Library {
         })
     }
 
-    /// Runs `change` on a game, saves, and returns the updated game.
     pub fn update(&mut self, id: &str, change: impl FnOnce(&mut Game)) -> Result<Game> {
         let game = self.games.iter_mut().find(|g| g.id == id).ok_or(Error::GameNotFound)?;
         change(game);
@@ -191,7 +183,6 @@ impl Library {
         Ok(updated)
     }
 
-    /// Records a finished play session.
     pub fn record_session(&mut self, id: &str, started_at: u64, ended_at: u64) -> Result<Game> {
         self.update(id, |game| {
             game.sessions = game.sessions.saturating_add(1);
@@ -312,7 +303,6 @@ mod tests {
         assert_eq!(started.env[0].value, "11");
         assert_eq!(updated.with_profile(None).launch_args, "-windowed");
 
-        // Removing the profile falls back to the game's own settings.
         let cleared = lib
             .patch(
                 &game.id,
