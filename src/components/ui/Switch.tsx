@@ -8,7 +8,6 @@ interface Props {
   disabled?: boolean;
 }
 
-/** A binary setting that applies immediately. */
 export function Switch(props: Props) {
   const id = createUniqueId();
   return (
@@ -44,7 +43,6 @@ interface SegmentedProps<T extends string> {
   label: string;
 }
 
-/** One choice from two to four short options. */
 export function Segmented<T extends string>(props: SegmentedProps<T>) {
   return (
     <div class="segmented" role="radiogroup" aria-label={props.label}>
