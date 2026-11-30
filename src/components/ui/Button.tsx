@@ -12,7 +12,6 @@ type Props = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
   full?: boolean;
 };
 
-/** An action with a label. `primary` is reserved for the single most important action in a view. */
 export function Button(props: Props) {
   const [local, rest] = splitProps(props, ["variant", "size", "icon", "loading", "full", "children", "class", "disabled"]);
   return (
@@ -40,7 +39,6 @@ type IconProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
   active?: boolean;
 };
 
-/** A standalone icon action. `label` names it for screen readers and the tooltip. */
 export function IconButton(props: IconProps) {
   const [local, rest] = splitProps(props, ["label", "variant", "size", "active", "children", "class"]);
   return (
