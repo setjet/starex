@@ -1,16 +1,10 @@
-//! Keeps a game offline with Windows Firewall: an outbound block rule for each of the game's
-//! programs, all under one name so they can be removed together. Changing firewall rules needs
-//! administrator rights, so Windows asks the user once each time.
-
 use starex_core::model::Game;
 use walkdir::WalkDir;
 
-/// The display name every rule for this game shares.
 pub fn rule_name(game_id: &str) -> String {
     format!("Starex offline {game_id}")
 }
 
-/// The game's programs: its executable and every `.exe` in its folder (up to 64).
 fn programs(game: &Game) -> Vec<std::path::PathBuf> {
     let mut found: Vec<std::path::PathBuf> = WalkDir::new(&game.install_dir)
         .max_depth(6)
@@ -21,7 +15,6 @@ fn programs(game: &Game) -> Vec<std::path::PathBuf> {
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
         .take(64)
         .collect();
-    // A batch launcher never opens connections itself; the programs it starts are listed above.
     let is_exe = game
         .executable
         .extension()
@@ -32,7 +25,6 @@ fn programs(game: &Game) -> Vec<std::path::PathBuf> {
     found
 }
 
-/// A PowerShell single-quoted string.
 fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
@@ -57,7 +49,6 @@ pub fn allow_script(game_id: &str) -> String {
     )
 }
 
-/// Turns blocking on or off. Blocks until the user answers the Windows prompt.
 pub fn set(game: &Game, offline: bool) -> Result<(), String> {
     let script = if offline {
         block_script(game)
@@ -88,8 +79,6 @@ mod platform {
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    /// Runs a PowerShell script as administrator and waits for it. The script is passed
-    /// encoded, so no path or name can break out of it.
     pub fn run_elevated(script: &str) -> Result<(), String> {
         let utf16: Vec<u8> = script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
         let encoded = base64::engine::general_purpose::STANDARD.encode(utf16);
@@ -122,7 +111,6 @@ mod platform {
         Ok(())
     }
 
-    /// Reading rules needs no administrator rights.
     pub fn rule_exists(name: &str) -> bool {
         std::process::Command::new("netsh")
             .args(["advfirewall", "firewall", "show", "rule"])
