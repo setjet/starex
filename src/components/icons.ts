@@ -1,6 +1,3 @@
-// Every icon the interface uses, imported one by one so only these ship and load.
-// Add new icons here; components import from this file, never from "lucide-solid".
-
 export { default as AppWindow } from "lucide-solid/icons/app-window";
 export { default as ArrowDown } from "lucide-solid/icons/arrow-down";
 export { default as ArrowDownToLine } from "lucide-solid/icons/arrow-down-to-line";
@@ -18,6 +15,7 @@ export { default as Ellipsis } from "lucide-solid/icons/ellipsis";
 export { default as Eye } from "lucide-solid/icons/eye";
 export { default as EyeOff } from "lucide-solid/icons/eye-off";
 export { default as FileArchive } from "lucide-solid/icons/file-archive";
+export { default as FlaskConical } from "lucide-solid/icons/flask-conical";
 export { default as Fingerprint } from "lucide-solid/icons/fingerprint-pattern";
 export { default as FolderInput } from "lucide-solid/icons/folder-input";
 export { default as FolderOpen } from "lucide-solid/icons/folder-open";
@@ -25,6 +23,7 @@ export { default as Gamepad2 } from "lucide-solid/icons/gamepad-2";
 export { default as Globe } from "lucide-solid/icons/globe";
 export { default as HardDrive } from "lucide-solid/icons/hard-drive";
 export { default as Heart } from "lucide-solid/icons/heart";
+export { default as Hourglass } from "lucide-solid/icons/hourglass";
 export { default as Image } from "lucide-solid/icons/image";
 export { default as Info } from "lucide-solid/icons/info";
 export { default as LayoutGrid } from "lucide-solid/icons/layout-grid";
