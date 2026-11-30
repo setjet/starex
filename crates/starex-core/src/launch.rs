@@ -1,5 +1,3 @@
-//! Builds the command that starts a game.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -7,10 +5,6 @@ use crate::binary::{self, Format};
 use crate::model::Game;
 use crate::{Error, Result};
 
-/// Splits a launch-options string the way a shell would: spaces separate arguments, and double or
-/// single quotes keep spaces inside one argument.
-///
-/// `-windowed "-profile=My Save" +set fov 90` becomes `-windowed`, `-profile=My Save`, `+set`, `fov`, `90`.
 pub fn split_args(input: &str) -> Vec<String> {
     let mut args = Vec::new();
     let mut current = String::new();
@@ -39,11 +33,6 @@ pub fn split_args(input: &str) -> Vec<String> {
     args
 }
 
-/// The command for `game`, ready to spawn. Output is discarded so a chatty game cannot block on
-/// a full pipe.
-///
-/// On Linux and macOS a Windows game runs through `wine`, the path from [`find_wine`]. A macOS
-/// `.app` bundle starts the program inside it.
 pub fn command(game: &Game, wine: Option<&Path>) -> Result<Command> {
     let exe = &game.executable;
     if !exe.exists() {
@@ -84,7 +73,6 @@ pub fn command(game: &Game, wine: Option<&Path>) -> Result<Command> {
     Ok(cmd)
 }
 
-/// The folder a game starts in: its working folder if set, else its executable's folder.
 fn working_dir(game: &Game) -> PathBuf {
     game.working_dir
         .clone()
@@ -93,8 +81,6 @@ fn working_dir(game: &Game) -> PathBuf {
         .unwrap_or_else(|| game.install_dir.clone())
 }
 
-/// The game's pre-launch command, run by the system shell (`cmd` on Windows, `sh` elsewhere) in
-/// the game's working folder with its environment variables. `None` when it has none.
 pub fn pre_launch_command(game: &Game) -> Option<Command> {
     let script = game.pre_launch.trim();
     if script.is_empty() {
@@ -105,7 +91,6 @@ pub fn pre_launch_command(game: &Game) -> Option<Command> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut cmd = Command::new("cmd");
-        // /S keeps everything between the outer quotes exactly as typed.
         cmd.raw_arg(format!("/D /S /C \"{script}\""))
             .creation_flags(CREATE_NO_WINDOW);
         cmd
@@ -126,8 +111,6 @@ pub fn pre_launch_command(game: &Game) -> Option<Command> {
     Some(cmd)
 }
 
-/// Finds Wine: the path set in Settings if it exists, else `wine64` or `wine` on the PATH or in
-/// the usual install locations (desktop apps on macOS do not inherit the shell's PATH).
 pub fn find_wine(configured: &str) -> Option<PathBuf> {
     let configured = configured.trim();
     if !configured.is_empty() {
