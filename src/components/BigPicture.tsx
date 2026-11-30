@@ -9,26 +9,19 @@ import { Play, Square } from "./icons";
 import { StarMark } from "./StarMark";
 import { ProgressiveBlur } from "./ui/ProgressiveBlur";
 import { Spinner } from "./ui/Spinner";
+import { locale, t } from "../lib/i18n";
 
-/** Standard gamepad buttons (the layout every browser maps controllers to). */
 const PAD = { a: 0, b: 1, x: 2, lb: 4, rb: 5, start: 9, left: 14, right: 15 } as const;
-/** Holding a direction repeats after this delay, then at this rate. */
 const REPEAT_DELAY = 360;
 const REPEAT_RATE = 110;
-/** How long the dark cover takes to fade over (or off) the desktop view around the fullscreen switch. */
 const COVER_MS = 220;
-/** How long the view takes to fade to dark when leaving. */
 const LEAVE_MS = 200;
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const windowSize = () => `${innerWidth}x${innerHeight}`;
 
-const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const timeOfDay = { format: (ms: number) => new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).format(ms) };
 
-/**
- * Big Picture: a fullscreen shelf of covers for the couch. Arrows or the d-pad browse, A or
- * Enter plays, B or Escape leaves, X stops a running game.
- */
 export function BigPicture() {
   const win = getCurrentWindow();
   const games = createMemo(() =>
@@ -60,10 +53,6 @@ export function BigPicture() {
     const g = current();
     if (g && store.running[g.id]) void stop(g.id);
   };
-  // Fullscreen while open; back to the window as it was when closed. The window's jumps in and out
-  // of fullscreen can't be animated, so they happen behind a dark cover. Going in, the view
-  // animates in only once the window has settled at its new size. Leaving, the view fades to dark,
-  // the window shrinks back behind it, and then the dark cover fades away.
   let wentFullscreen = false;
   let closed = false;
   const [ready, setReady] = createSignal(false);
@@ -128,7 +117,6 @@ export function BigPicture() {
   document.addEventListener("keydown", onKey);
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
-  // Controllers have no events for buttons: read them every frame and act on new presses.
   let frame = 0;
   let held: boolean[] = [];
   let direction = 0;
@@ -171,7 +159,7 @@ export function BigPicture() {
   onCleanup(() => cancelAnimationFrame(frame));
 
   return (
-    <div class="bp" role="dialog" aria-modal="true" aria-label="Big Picture"
+    <div class="bp" role="dialog" aria-modal="true" aria-label={t("bp.label")}
       data-ready={ready() ? "" : undefined}
       data-leaving={leaving() || undefined}
     >
@@ -213,7 +201,7 @@ export function BigPicture() {
           <span class="bp-clock">{timeOfDay.format(now() * 1000)}</span>
           <button type="button" class="bp-exit" onClick={exit}>
             <span class="bp-key">B</span>
-            Exit
+            {t("bp.exit")}
           </button>
         </div>
       </header>
@@ -222,8 +210,8 @@ export function BigPicture() {
         when={current()}
         fallback={
           <main class="bp-main">
-            <h1 class="bp-title">Your library is empty</h1>
-            <p class="bp-meta">Add a game from the desktop view first.</p>
+            <h1 class="bp-title">{t("bp.empty")}</h1>
+            <p class="bp-meta">{t("bp.emptyText")}</p>
           </main>
         }
       >
@@ -240,8 +228,8 @@ export function BigPicture() {
               </h1>
             </Show>
             <p class="bp-meta">
-              {lastPlayedOf(g()) ? `Played ${timeAgo(lastPlayedOf(g()) ?? 0)}` : "Never played"}
-              <Show when={playtimeOf(g()) > 0}> · {playtime(playtimeOf(g()))} in total</Show>
+              {lastPlayedOf(g()) ? t("library.played", { when: timeAgo(lastPlayedOf(g()) ?? 0) }) : t("library.neverPlayed")}
+              <Show when={playtimeOf(g()) > 0}>{t("bp.inTotal", { time: playtime(playtimeOf(g())) })}</Show>
             </p>
             <div class="bp-actions">
               <Show
@@ -251,7 +239,7 @@ export function BigPicture() {
                     <Show when={store.launching[g().id]} fallback={<Play />}>
                       <Spinner size={22} />
                     </Show>
-                    <span>{store.launching[g().id] ? "Starting" : "Play"}</span>
+                    <span>{store.launching[g().id] ? t("game.starting") : t("game.play")}</span>
                   </button>
                 }
               >
@@ -259,12 +247,12 @@ export function BigPicture() {
                   <>
                     <div class="bp-play is-running" role="status">
                       <span class="play-pulse" aria-hidden="true" />
-                      <span>Playing</span>
+                      <span>{t("game.playing")}</span>
                       <span class="bp-play-clock">{clock(now() - at())}</span>
                     </div>
                     <button type="button" class="bp-stop" onClick={halt}>
                       <Square />
-                      Stop
+                      {t("game.stop")}
                     </button>
                   </>
                 )}
@@ -274,7 +262,7 @@ export function BigPicture() {
         )}
       </Show>
 
-      <div class="bp-shelf" aria-label="Games">
+      <div class="bp-shelf" aria-label={t("bp.games")}>
         <div class="bp-track" style={{ transform: `translateX(calc(${index()} * -1 * (var(--bp-cover) + var(--bp-gap))))` }}>
           <For each={games()}>
             {(game, i) => (
@@ -297,32 +285,27 @@ export function BigPicture() {
       <footer class="bp-hints" aria-hidden="true">
         <span>
           <span class="bp-key">A</span>
-          {running() ? "Playing" : "Play"}
+          {running() ? t("game.playing") : t("game.play")}
         </span>
         <Show when={running()}>
           <span>
             <span class="bp-key">X</span>
-            Stop
+            {t("game.stop")}
           </span>
         </Show>
         <span>
           <span class="bp-key bp-key-wide">◀ ▶</span>
-          Browse
+          {t("bp.browse")}
         </span>
         <span>
           <span class="bp-key">B</span>
-          Exit
+          {t("bp.exit")}
         </span>
       </footer>
     </div>
   );
 }
 
-/**
- * Resolves once the window has changed from `before` (its size as "WxH") and then held still for
- * a moment, since going fullscreen takes a few frames. Gives up after a short limit, for when the
- * size never changes.
- */
 function windowSettled(before: string): Promise<void> {
   return new Promise((resolve) => {
     const started = Date.now();
