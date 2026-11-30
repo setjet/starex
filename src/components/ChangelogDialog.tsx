@@ -7,13 +7,12 @@ import { updater } from "../lib/updater";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Spinner } from "./ui/Spinner";
+import { locale, t } from "../lib/i18n";
 
-/** Release notes are fetched once per run; reopening the changelog is instant. */
 let cached: Release[] | undefined;
 
 type Block = { kind: "heading"; text: string } | { kind: "item"; text: string } | { kind: "text"; text: string };
 
-/** Starex's release notes from its GitHub releases, newest first. */
 export function ChangelogDialog() {
   const [releases, { refetch }] = createResource<Release[]>(async (_, info) => {
     if (cached && !info.refetching) return cached;
@@ -23,13 +22,13 @@ export function ChangelogDialog() {
   const back = () => setDialog({ type: "settings", section: "updates" });
 
   return (
-    <Dialog title="Changelog" onClose={back} size="lg" bare class="changelog">
+    <Dialog title={t("changelog.title")} onClose={back} size="lg" bare class="changelog">
       <header class="changelog-header">
         <div class="changelog-heading">
-          <h2 class="changelog-title">What's new</h2>
-          <p class="changelog-subtitle">Release notes for every version of Starex.</p>
+          <h2 class="changelog-title">{t("changelog.heading")}</h2>
+          <p class="changelog-subtitle">{t("changelog.subtitle")}</p>
         </div>
-        <IconButton label="Close" size="sm" onClick={back}>
+        <IconButton label={t("common.close")} size="sm" onClick={back}>
           <X />
         </IconButton>
       </header>
@@ -39,22 +38,22 @@ export function ChangelogDialog() {
           <Match when={releases.loading}>
             <div class="changelog-state">
               <Spinner size={18} />
-              <span>Loading release notes…</span>
+              <span>{t("changelog.loading")}</span>
             </div>
           </Match>
           <Match when={releases.error}>
             <div class="changelog-state">
-              <span class="changelog-state-title">Couldn't load the changelog</span>
+              <span class="changelog-state-title">{t("changelog.failed")}</span>
               <span>{errorText(releases.error)}</span>
               <Button size="sm" onClick={() => void refetch()}>
-                Try again
+                {t("common.tryAgain")}
               </Button>
             </div>
           </Match>
           <Match when={releases()?.length === 0}>
             <div class="changelog-state">
-              <span class="changelog-state-title">No releases yet</span>
-              <span>Release notes appear here once the first version is published.</span>
+              <span class="changelog-state-title">{t("changelog.empty.title")}</span>
+              <span>{t("changelog.empty.text")}</span>
             </div>
           </Match>
           <Match when={releases()}>
@@ -68,12 +67,12 @@ export function ChangelogDialog() {
       </div>
 
       <footer class="dialog-footer changelog-footer">
-        <Button variant="ghost" icon={<ArrowUpRight />} onClick={() => void api.openLink(`${store.repository}/releases`)}>
-          View on GitHub
+        <Button variant="ghost" icon={<ArrowUpRight />} onClick={() => void api.openLink("https://playstarex.com/changelog")}>
+          {t("changelog.view")}
         </Button>
         <div class="dialog-footer-spacer" />
         <Button variant="primary" onClick={back} data-autofocus>
-          Done
+          {t("common.done")}
         </Button>
       </footer>
     </Dialog>
@@ -85,7 +84,7 @@ function ReleaseEntry(props: { release: Release; latest: boolean; index: number 
   const installed = () => !store.testBuild && props.release.version === updater.appVersion();
   const date = () =>
     props.release.publishedAt
-      ? new Date(props.release.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+      ? new Date(props.release.publishedAt).toLocaleDateString(locale(), { month: "short", day: "numeric", year: "numeric" })
       : "";
 
   return (
@@ -100,20 +99,20 @@ function ReleaseEntry(props: { release: Release; latest: boolean; index: number 
         <div class="release-tags">
           <Show when={props.latest}>
             <span class="release-tag" data-tone="accent">
-              Latest
+              {t("changelog.latest")}
             </span>
           </Show>
           <Show when={installed()}>
-            <span class="release-tag">Installed</span>
+            <span class="release-tag">{t("changelog.installed")}</span>
           </Show>
           <Show when={props.release.prerelease}>
-            <span class="release-tag">Pre-release</span>
+            <span class="release-tag">{t("changelog.prerelease")}</span>
           </Show>
         </div>
       </div>
 
       <div class="release-body">
-        <Show when={blocks().length > 0} fallback={<p class="release-text release-empty">No notes for this version.</p>}>
+        <Show when={blocks().length > 0} fallback={<p class="release-text release-empty">{t("changelog.noNotes")}</p>}>
           <For each={groups(blocks())}>
             {(group) => (
               <section class="release-section">
@@ -141,18 +140,15 @@ function ReleaseEntry(props: { release: Release; latest: boolean; index: number 
   );
 }
 
-/** Turns a release's Markdown into headings, list items and paragraphs, minus GitHub's noise. */
 function parseNotes(markdown: string, version: string): Block[] {
   const blocks: Block[] = [];
   for (const raw of markdown.replace(/\r/g, "").split("\n")) {
     const line = raw.trim();
     if (!line || /^(-{3,}|\*{3,}|<!--.*-->)$/.test(line)) continue;
-    // GitHub's own footer line.
     if (/^\*\*Full Changelog\*\*/i.test(line)) continue;
     const heading = /^#{1,6}\s+(.*)$/.exec(line);
     if (heading) {
       const text = clean(heading[1] ?? "");
-      // release-please opens with a heading that repeats the version and date, shown beside it already.
       if (!text || text.replace(/^v/, "").startsWith(version) || text.includes(`[${version}]`)) continue;
       blocks.push({ kind: "heading", text });
       continue;
@@ -169,7 +165,6 @@ function parseNotes(markdown: string, version: string): Block[] {
   return blocks;
 }
 
-/** Drops commit hashes, author credits and conventional-commit prefixes. */
 function clean(text: string): string {
   return text
     .replace(/\s*\(\[[0-9a-f]{7,40}\]\([^)]*\)\)/gi, "")
@@ -193,7 +188,6 @@ function groups(blocks: Block[]) {
   return out.filter((g) => g.blocks.length > 0);
 }
 
-/** Bold, code and links, rendered as elements (never as raw HTML). */
 function inline(text: string): JSX.Element[] {
   const parts: JSX.Element[] = [];
   const pattern = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
