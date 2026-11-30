@@ -1,11 +1,3 @@
-/*
- * Light theme: Settings > Appearance > Light (or System on a light computer).
- *
- * Burn's light palette on Starex's tokens, then the few component colours that are not tokens.
- * Game art (covers, banners, generated art) stays as it is, so the text drawn on it stays white.
- * Big Picture and the launch animation keep the dark palette (tokens.css).
- */
-
 :root[data-theme="light"] {
   color-scheme: light;
 
@@ -38,7 +30,6 @@
   --sx-text-placeholder: #8e8e93;
   --sx-text-on-light: #141414;
 
-  /* The most important action in a context is the dark pill on a light interface. */
   --sx-action: #1c1c1e;
   --sx-action-hover: #000000;
   --sx-action-text: #ffffff;
@@ -59,7 +50,6 @@
   --sx-shadow-dialog: 0 8px 28px rgba(20, 20, 20, 0.12), 0 0 0 1px var(--sx-ring);
 }
 
-/* Scrollbars */
 :root[data-theme="light"] ::-webkit-scrollbar-thumb {
   background: rgba(20, 20, 20, 0.16) padding-box;
 }
@@ -77,14 +67,12 @@
   background: rgba(20, 20, 20, 0.28);
 }
 
-/* Switches: a white knob on both the grey (off) and the dark (on) track */
 :root[data-theme="light"] .switch-thumb,
 :root[data-theme="light"] .switch[data-checked] .switch-thumb {
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(20, 20, 20, 0.25);
 }
 
-/* The page card and dashed outlines */
 :root[data-theme="light"] .content {
   box-shadow: 0 0 0 1px var(--sx-border);
 }
@@ -124,7 +112,6 @@
   box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.12) inset;
 }
 
-/* The logo tile on the empty library and in About */
 :root[data-theme="light"] .empty-mark,
 :root[data-theme="light"] .about-mark {
   background: linear-gradient(180deg, #ffffff, #ececef);
@@ -133,30 +120,24 @@
     0 4px 14px rgba(20, 20, 20, 0.08);
 }
 
-/* Game icons: the hairline sits on art, darker so it shows against the light page */
 :root[data-theme="light"] .game-icon {
   box-shadow: 0 0 0 1px rgba(20, 20, 20, 0.08) inset;
 }
 
-/* Text drawn on game art stays white: the art (covers, generated art) is dark in every theme */
 :root[data-theme="light"] .game-icon-monogram,
 :root[data-theme="light"] .game-cover-title,
 :root[data-theme="light"] .onboard-cover-center {
   color: #ffffff;
 }
 
-/* The game page's banner keeps its own colours behind the (white) title and details, and fades
-   into the light page only behind the cards below it */
 :root[data-theme="light"] .hero {
   --sx-hero-blend: transparent;
 }
 
-/* Backdrops behind the library fade into the light page */
 :root[data-theme="light"] .backdrop-dim {
   background: linear-gradient(180deg, rgba(245, 245, 246, 0.35) 0%, rgba(245, 245, 246, 0.82) 100%);
 }
 
-/* Epic's dark shield needs no light edge on a light card */
 :root[data-theme="light"] .add-choice-logo[data-dark] {
   filter: none;
 }
