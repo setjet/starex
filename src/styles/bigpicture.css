@@ -1,5 +1,3 @@
-/* Big Picture: fullscreen, controller-friendly library ------------------------------------------ */
-
 .bp {
   --bp-cover: clamp(140px, 11vw, 200px);
   --bp-gap: clamp(16px, 1.4vw, 24px);
@@ -13,8 +11,6 @@
   overflow: hidden;
   background: var(--sx-bg-frame);
   color: var(--sx-text-primary);
-  /* Entering: a dark cover fades over the desktop view (COVER_MS in BigPicture.tsx) and the window
-     goes fullscreen behind it. Everything inside waits, paused, until the window has settled. */
   animation: fade-in 220ms var(--sx-ease-out) backwards;
   user-select: none;
 }
@@ -23,8 +19,6 @@
   animation-play-state: paused;
 }
 
-/* Leaving: the view fades to dark, the window leaves fullscreen behind it, then the dark cover
-   fades off the desktop view. */
 .bp[data-ready][data-leaving] > * {
   animation: bp-out 200ms var(--sx-ease-out) forwards;
 }
@@ -39,8 +33,6 @@
   }
 }
 
-/* Then the art settles from slightly zoomed in, and the top bar, the game and the shelf follow in
-   turn. Only these elements stay mounted, so browsing never replays it. */
 .bp-scene {
   position: absolute;
   inset: 0;
@@ -99,8 +91,6 @@
   object-fit: cover;
 }
 
-/* A banner shows whole: it spans the screen's width from the top instead of being zoomed to
-   fill it. A mirrored copy below carries the art on into the bottom blur without a seam. */
 .bp-art-strip {
   position: absolute;
   top: 0;
@@ -281,12 +271,8 @@
 }
 
 .bp-shelf {
-  /* The mask hides anything outside this box, so leave room for the selected cover, which grows
-     10% upward (covers are 2:3) and carries a ring and a soft shadow. */
   margin-bottom: calc(-1 * var(--sx-space-4));
   padding: calc(var(--sx-space-6) + var(--bp-cover) * 0.15 + 8px) var(--bp-pad) var(--sx-space-8);
-  /* Covers that scroll past the edges fade out instead of being cut; the fade ends just before
-     the selected cover's enlarged left edge. */
   mask-image: linear-gradient(
     90deg,
     transparent 0,
