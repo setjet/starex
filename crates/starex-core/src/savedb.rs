@@ -1,10 +1,3 @@
-//! Where games keep their saves, from the community-maintained
-//! [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest) (10,000+ games).
-//!
-//! The manifest is a large YAML file. Starex downloads it, keeps only the save locations that
-//! apply to this operating system in a small JSON index, and looks games up by name or by the
-//! name of their install folder.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,14 +10,11 @@ use crate::{Error, Result};
 pub const MANIFEST_URL: &str =
     "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml";
 
-/// The index Starex keeps on disk.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveDb {
     pub fetched_at: u64,
-    /// Normalised game name -> save path templates for this system.
     pub games: HashMap<String, Vec<String>>,
-    /// Normalised install folder name -> normalised game name.
     pub folders: HashMap<String, String>,
 }
 
@@ -58,8 +48,6 @@ fn this_os() -> &'static str {
 }
 
 impl SaveDb {
-    /// Builds the index from the Ludusavi manifest, keeping save locations for `os`
-    /// (`windows`, `linux` or `mac`).
     pub fn from_manifest(reader: impl Read, os: &str) -> Result<Self> {
         let raw: HashMap<String, RawGame> = serde_yaml_ng::from_reader(reader)
             .map_err(|e| Error::invalid(format!("The save database could not be read: {e}")))?;
@@ -115,12 +103,10 @@ impl SaveDb {
         write_json_atomic(path, self)
     }
 
-    /// Is this index older than `max_age_secs`?
     pub fn is_stale(&self, max_age_secs: u64) -> bool {
         now_secs().saturating_sub(self.fetched_at) > max_age_secs
     }
 
-    /// The save path templates for a game, matched by its name or its install folder's name.
     pub fn lookup(&self, game_name: &str, install_dir: &Path) -> &[String] {
         let by_name = self.games.get(&normalize(game_name));
         let by_folder = || {
@@ -132,7 +118,6 @@ impl SaveDb {
     }
 }
 
-/// The real folders behind the manifest's placeholders, for one game on this computer.
 #[derive(Debug, Clone, Default)]
 pub struct Places {
     pub install_dir: PathBuf,
@@ -148,11 +133,6 @@ pub struct Places {
     pub user_name: Option<String>,
 }
 
-/// Turns a manifest path template into the existing folder that holds the saves.
-///
-/// Wildcards are resolved by stopping at the last folder before them; a path to a single file
-/// becomes its folder. Folders too broad to back up as a whole (the game folder itself, home,
-/// Documents, AppData) are rejected.
 pub fn expand(template: &str, places: &Places) -> Option<PathBuf> {
     let p = |path: &Option<PathBuf>| path.as_ref().map(|p| p.to_string_lossy().replace('\\', "/"));
     let local_low = places.home.as_ref().map(|h| h.join("AppData").join("LocalLow"));
@@ -180,7 +160,6 @@ pub fn expand(template: &str, places: &Places) -> Option<PathBuf> {
             path = path.replace(placeholder, value.as_deref()?);
         }
     }
-    // Any placeholder Starex does not know (store ids, registry) acts as a wildcard.
     let mut cleaned = String::with_capacity(path.len());
     let mut in_placeholder = false;
     for c in path.chars() {
@@ -277,7 +256,6 @@ mod tests {
         assert_eq!(windows.games.len(), 1, "games without saves are left out");
         let paths = windows.lookup("STAR runner", Path::new("C:/x"));
         assert_eq!(paths, ["<winDocuments>/My Games/Star Runner/Saves"]);
-        // Found through the install folder's name as well.
         assert_eq!(
             windows
                 .lookup("Unknown title", Path::new("D:/Games/StarRunnerGame"))
