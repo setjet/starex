@@ -1,10 +1,10 @@
-// Release builds are GUI programs: no console window behind the launcher.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod artwork;
 mod commands;
 mod discord;
 mod firewall;
+mod github;
 mod policy;
 mod releases;
 mod savedb;
@@ -13,6 +13,7 @@ mod shortcuts;
 mod state;
 mod steam;
 mod system;
+mod trash;
 
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -20,7 +21,6 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use crate::state::AppState;
 
 fn main() {
-    // A panic must never vanish silently: record it in the log before the process ends.
     std::panic::set_hook(Box::new(|info| {
         log::error!("Starex crashed: {info}");
         eprintln!("Starex crashed: {info}");
@@ -31,8 +31,6 @@ fn main() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            // A second launch from a game shortcut starts that game in the Starex already open;
-            // any other second launch focuses its window.
             if let Some(id) = shortcuts::requested_game(args) {
                 let _ = app.emit(commands::PLAY_EVENT, id);
             } else if let Some(window) = app.get_webview_window("main") {
@@ -64,7 +62,6 @@ fn main() {
             let state = match AppState::load() {
                 Ok(state) => state,
                 Err(e) => {
-                    // Without its data folder Starex cannot run; say why instead of vanishing.
                     log::error!("could not open the data folder: {e}");
                     app.dialog()
                         .message(format!(
@@ -77,20 +74,15 @@ fn main() {
                     return Err(e);
                 }
             };
-            // Artwork lives in Starex's data folder; only that folder is served to the UI.
             app.asset_protocol_scope().allow_directory(&state.paths.artwork, true)?;
-            // Opened from a game shortcut or a starex:// link: start that game once the window is ready.
             *state.launch_request() = shortcuts::requested_game(std::env::args());
             app.manage(state);
-            // Versions the maintainer has blocked must update before anything can be played.
             policy::start(app.handle());
-            // Logos stored before Starex trimmed their empty edges, fixed once in the background.
             artwork::trim_stored_logos_once(app.handle().clone());
 
             #[cfg(desktop)]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
-                // Make starex:// links open this copy of Starex (installed builds register it too).
                 #[cfg(any(windows, target_os = "linux"))]
                 if let Err(e) = app.deep_link().register_all() {
                     log::warn!("could not register starex:// links: {e}");
@@ -105,7 +97,6 @@ fn main() {
                 });
             }
 
-            // Tray icon and the global shortcut from Settings.
             #[cfg(desktop)]
             {
                 if let Err(e) = system::create_tray(app.handle()) {
@@ -117,7 +108,6 @@ fn main() {
                 }
             }
 
-            // Fetch or refresh the save database in the background.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let _ = savedb::get(&handle).await;
@@ -125,7 +115,6 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // With "Keep Starex in the tray" on, closing the window hides it instead.
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.app_handle().state::<AppState>().settings().close_to_tray
             {
@@ -137,6 +126,9 @@ fn main() {
             commands::bootstrap,
             commands::inspect_folder,
             commands::add_game,
+            commands::github_lookup,
+            commands::github_install,
+            commands::github_discard,
             commands::update_game,
             commands::remove_game,
             commands::set_artwork,
