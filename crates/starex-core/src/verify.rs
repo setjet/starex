@@ -1,5 +1,3 @@
-//! Checks that a game has everything it needs to start.
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -18,15 +16,12 @@ use crate::runtimes;
 use crate::saves;
 use crate::util::now_secs;
 
-/// How many individual file problems a report lists. The counts stay exact.
 const MAX_ISSUES: usize = 200;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum VerifyMode {
-    /// Presence and size of every file. Takes seconds even for very large games.
     Quick,
-    /// Also hashes every file and compares it with the manifest.
     Full,
 }
 
@@ -68,9 +63,7 @@ pub struct FileIssue {
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ManifestSource {
-    /// `starex.manifest.json` shipped in the game folder.
     GameFolder,
-    /// A baseline Starex recorded earlier.
     Baseline,
 }
 
@@ -87,7 +80,6 @@ pub struct VerifyReport {
     pub bytes_checked: u64,
     pub missing: u64,
     pub modified: u64,
-    /// Files that mods changed on purpose, left out of `modified`.
     pub modded: u64,
     pub duration_ms: u64,
     pub cancelled: bool,
@@ -108,9 +100,6 @@ impl VerifyReport {
     }
 }
 
-/// Verifies `game`. `baseline` is where Starex keeps this game's recorded baseline, if any.
-/// `mod_files` are the paths mods put in the game folder (lower-case, `/` between folders): a
-/// change there is the mod's doing, not damage.
 pub fn verify(
     game: &Game,
     baseline: &Path,
@@ -127,7 +116,6 @@ pub fn verify(
     let mut manifest_source = None;
     let mut cancelled = false;
 
-    // 1. The folder.
     let folder_ok = root.is_dir();
     checks.push(Check {
         id: "folder",
@@ -147,13 +135,10 @@ pub fn verify(
         },
     });
 
-    // 2. The executable.
     let executable = executable_check(&game.executable);
     let runnable = executable.status != CheckStatus::Fail;
     checks.push(executable);
 
-    // 3. Console packages that cannot run here. A PC port that kept a few console files next
-    //    to a working program is fine, so this only fails when the program itself cannot run.
     if folder_ok && !runnable && contains_xvc(root) {
         checks.push(Check {
             id: "package",
@@ -163,17 +148,14 @@ pub fn verify(
         });
     }
 
-    // 4. Somewhere to save.
     if folder_ok {
         checks.push(saves_check(game));
     }
 
-    // 5. System runtimes the game needs (Windows).
     if folder_ok && let Some(check) = runtimes_check(game) {
         checks.push(check);
     }
 
-    // 6. Files against the manifest.
     if folder_ok {
         let shipped = root.join(MANIFEST_FILE);
         let loaded = match Manifest::load(&shipped) {
@@ -314,7 +296,6 @@ fn runtimes_check(game: &Game) -> Option<Check> {
     })
 }
 
-/// Games save either next to their files or in a save folder; both must accept new files.
 fn saves_check(game: &Game) -> Check {
     let (status, detail) = match &game.save_dir {
         Some(dir) if !dir.is_dir() => (
@@ -356,7 +337,6 @@ struct FileOutcome {
     missing: u64,
     missing_required: u64,
     modified: u64,
-    /// Files a mod changed on purpose.
     modded: u64,
     unreadable: u64,
     cancelled: bool,
@@ -376,13 +356,13 @@ fn check_files(
     let tracker = Tracker::new(manifest.files.len() as u64, total_bytes, on_progress);
     let issues = Mutex::new(Vec::new());
     let counts = [
-        AtomicU64::new(0), // checked
-        AtomicU64::new(0), // missing
-        AtomicU64::new(0), // missing required
-        AtomicU64::new(0), // modified
-        AtomicU64::new(0), // unreadable
-        AtomicU64::new(0), // bytes
-        AtomicU64::new(0), // changed by mods
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
+        AtomicU64::new(0),
     ];
     let report = |path: &str, kind: IssueKind, optional: bool| {
         let mut list = issues.lock().unwrap_or_else(|e| e.into_inner());
@@ -598,7 +578,7 @@ mod tests {
         assert_eq!(ok.files_checked, 3);
         assert_eq!(ok.manifest_source, Some(ManifestSource::Baseline));
 
-        fs::write(root.join("data/a.pak"), b"abcd").unwrap(); // same size, different bytes
+        fs::write(root.join("data/a.pak"), b"abcd").unwrap();
         let quick = verify(&g, &baseline, &HashSet::new(), VerifyMode::Quick, &cancel, &|_| {});
         assert_eq!(quick.status, CheckStatus::Pass, "quick mode only checks sizes");
         let full = verify(&g, &baseline, &HashSet::new(), VerifyMode::Full, &cancel, &|_| {});
@@ -702,7 +682,6 @@ mod tests {
         assert!(report.checks.iter().all(|c| c.id != "package"));
         assert_ne!(report.status, CheckStatus::Fail);
 
-        // Only console files and an unreadable program: that still fails.
         fs::write(dir.path().join("game.exe"), vec![0x11u8; 512]).unwrap();
         let report = run(&game(dir.path()));
         assert!(
