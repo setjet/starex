@@ -8,7 +8,6 @@ use starex_core::library::Library;
 use starex_core::savedb::SaveDb;
 use starex_core::settings::Settings;
 
-/// Where Starex keeps its data: `%APPDATA%\Starex` on Windows.
 pub struct Paths {
     pub root: PathBuf,
     pub library: PathBuf,
@@ -18,7 +17,6 @@ pub struct Paths {
     pub savedb: PathBuf,
 }
 
-/// `Starex`, or `Starex Test` for a private test build, which keeps a library of its own.
 fn data_folder_name() -> &'static str {
     if starex_core::TEST_BUILD.is_some() {
         "Starex Test"
@@ -51,18 +49,15 @@ impl Paths {
         self.artwork.join(game_id)
     }
 
-    /// Where a game's save backups are kept. They survive removing the game from the library.
     pub fn save_backups(&self, game_id: &str) -> PathBuf {
         self.root.join("saves").join(game_id)
     }
 
-    /// Where a game's mods, and the game files they replace, are kept.
     pub fn mods(&self, game_id: &str) -> PathBuf {
         self.root.join("mods").join(game_id)
     }
 }
 
-/// Places games commonly keep their saves on this system, for save folder suggestions.
 pub fn save_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(docs) = dirs::document_dir() {
@@ -85,7 +80,6 @@ pub fn save_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// A game that is running, as far as Starex can tell.
 pub struct Session {
     pub started_at: u64,
     pub stop: Arc<AtomicBool>,
@@ -96,16 +90,11 @@ pub struct AppState {
     pub library: Mutex<Library>,
     pub settings: Mutex<Settings>,
     pub sessions: Mutex<HashMap<String, Session>>,
-    /// Cancellation flags of running verifications and baselines, by game id.
     pub tasks: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub http: reqwest::Client,
-    /// The save database, once loaded.
     pub savedb: Mutex<Option<Arc<SaveDb>>>,
-    /// A game to start once the window is ready, from a shortcut or a `starex://` link.
     pub launch_request: Mutex<Option<String>>,
-    /// Set while this version is blocked by the version policy: nothing can be played until it updates.
     pub block: Mutex<Option<crate::policy::Block>>,
-    /// Steam games known to use Valve Anti-Cheat (or not), by app id, asked once per run.
     pub vac: Mutex<HashMap<u32, bool>>,
 }
 
@@ -115,8 +104,6 @@ impl AppState {
         std::fs::create_dir_all(&paths.artwork)?;
         std::fs::create_dir_all(&paths.baselines)?;
         let mut library = Library::open(&paths.library)?;
-        // Games that got mods before mods were a choice per game keep them on. This runs once:
-        // after that, the switch is the user's, and a game with mods they turned off stays off.
         let migrated = paths.root.join("mods-switch.done");
         if !migrated.exists() {
             let modded: Vec<String> = library
