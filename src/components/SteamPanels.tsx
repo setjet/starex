@@ -1,5 +1,6 @@
 import { createResource, createSignal, For, Show } from "solid-js";
-import { api, errorText } from "../lib/api";
+import { api, errorRaw } from "../lib/api";
+import { backendText } from "../lib/backendText";
 import { timeAgo } from "../lib/format";
 import { setDialog, store } from "../lib/store";
 import type { Achievement, Achievements, Game, NewsItem } from "../lib/types";
@@ -7,8 +8,8 @@ import { FadeImage } from "./GameArt";
 import { Lock, Trophy } from "./icons";
 import { Button } from "./ui/Button";
 import { Progress } from "./ui/Spinner";
+import { t } from "../lib/i18n";
 
-/** Answers are kept for ten minutes, so moving between games does not ask Steam again. */
 const KEEP_MS = 10 * 60 * 1000;
 const cache = new Map<string, { at: number; value: Promise<unknown> }>();
 
@@ -27,19 +28,17 @@ async function settle<T>(work: Promise<T>): Promise<Loaded<T>> {
   try {
     return { ok: true, value: await work };
   } catch (e) {
-    return { ok: false, error: errorText(e) };
+    return { ok: false, error: errorRaw(e) };
   }
 }
 
 const notSteam = (r: Loaded<unknown> | undefined) => !r || (!r.ok && r.error.startsWith("This is not a Steam game"));
 
-/** Achievements and the latest news, for games from Steam. Other games show neither. */
 export function SteamPanels(props: { game: Game }) {
   const [news] = createResource(
     () => props.game.id,
     (id) => settle(cached(`news:${id}`, () => api.steamNews(id))),
   );
-  // Settings can change the key; ask again when they do.
   const [achievements] = createResource(
     () => ({ id: props.game.id, key: store.settings.steamApiKey, steamId: store.settings.steamId }),
     (s) => settle(cached(`achievements:${s.id}:${s.key}:${s.steamId}`, () => api.steamAchievements(s.id))),
@@ -68,11 +67,11 @@ function AchievementsPanel(props: { result: Loaded<Achievements> }) {
       <section class="panel achievements" aria-labelledby="achievements-title">
         <header class="panel-header-inline">
           <h2 id="achievements-title" class="panel-eyebrow">
-            Achievements
+            {t("steam.achievements")}
           </h2>
           <Show when={(data()?.items.length ?? 0) > 6}>
             <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)}>
-              {open() ? "Show less" : "Show all"}
+              {open() ? t("steam.showLess") : t("steam.showAll")}
             </Button>
           </Show>
         </header>
@@ -82,8 +81,8 @@ function AchievementsPanel(props: { result: Loaded<Achievements> }) {
             <div class="baseline">
               <Trophy class="baseline-icon" />
               <div class="baseline-copy">
-                <span class="baseline-title">Achievements are not available yet</span>
-                <span class="baseline-detail">{props.result.ok ? "" : props.result.error}</span>
+                <span class="baseline-title">{t("steam.unavailable")}</span>
+                <span class="baseline-detail">{props.result.ok ? "" : backendText(props.result.error)}</span>
               </div>
               <Button
                 size="sm"
@@ -91,7 +90,7 @@ function AchievementsPanel(props: { result: Loaded<Achievements> }) {
                 class="baseline-action"
                 onClick={() => setDialog({ type: "settings", section: "integrations" })}
               >
-                Open Settings
+                {t("steam.openSettings")}
               </Button>
             </div>
           }
@@ -101,9 +100,7 @@ function AchievementsPanel(props: { result: Loaded<Achievements> }) {
               <div class="achievements-progress">
                 <div class="achievements-count">
                   <strong>{d().unlocked}</strong>
-                  <span>
-                    of {d().total} unlocked · {Math.round((d().unlocked / Math.max(1, d().total)) * 100)}%
-                  </span>
+                  <span>{t("steam.unlockedOf", { total: d().total, percent: Math.round((d().unlocked / Math.max(1, d().total)) * 100) })}</span>
                 </div>
                 <Progress value={d().unlocked / Math.max(1, d().total)} />
               </div>
@@ -121,9 +118,9 @@ function AchievementsPanel(props: { result: Loaded<Achievements> }) {
 function AchievementRow(props: { achievement: Achievement }) {
   const a = () => props.achievement;
   const detail = () => {
-    if (a().achieved && a().unlockedAt) return `Unlocked ${timeAgo(a().unlockedAt ?? 0)}`;
-    if (a().percent !== null) return `${(a().percent ?? 0).toFixed(1)}% of players`;
-    return a().description || "Locked";
+    if (a().achieved && a().unlockedAt) return t("steam.unlockedAt", { when: timeAgo(a().unlockedAt ?? 0) });
+    if (a().percent !== null) return t("steam.percentPlayers", { percent: Number((a().percent ?? 0).toFixed(1)) });
+    return a().description || t("steam.locked");
   };
   return (
     <div class="achievement" data-locked={!a().achieved || undefined} title={a().description || undefined}>
@@ -144,7 +141,7 @@ function NewsPanel(props: { game: Game; items: NewsItem[] }) {
       <section class="panel news" aria-labelledby="news-title">
         <header class="panel-header-inline">
           <h2 id="news-title" class="panel-eyebrow">
-            News
+            {t("steam.news")}
           </h2>
         </header>
         <div class="news-list">
