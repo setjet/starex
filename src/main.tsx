@@ -15,8 +15,6 @@ import { App } from "./App";
 import { errorText } from "./lib/api";
 import { toast } from "./lib/toast";
 
-// Last line of defence: anything that slips past an action's own handling becomes a readable
-// message instead of a silent failure.
 window.addEventListener("unhandledrejection", (event) => {
   event.preventDefault();
   console.error(event.reason);
@@ -28,7 +26,6 @@ window.addEventListener("error", (event) => {
 });
 
 async function start() {
-  // In a plain browser during development, run against a demo library instead of Tauri.
   if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) {
     const { installDemo } = await import("./dev/demo");
     installDemo();
