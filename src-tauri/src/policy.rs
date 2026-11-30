@@ -1,19 +1,3 @@
-//! The version policy: the maintainer's way to require an update from versions that must not be
-//! used any more (an app-breaking bug, a security problem).
-//!
-//! `policy.json` lives in the repository, next to `policy.json.sig`, its signature made with the
-//! same private key that signs Starex's updates. Starex downloads it at start and every few hours
-//! and checks the signature against the updater's public key built into the app, so nobody else
-//! can block a version. The newest verified copy is kept in the data folder, so going offline does
-//! not lift a block.
-//!
-//! A block only stands while a newer version can be installed, or while Starex cannot reach the
-//! update server to find out: when the server answers that this is the newest version, Starex
-//! does not block, so a mistake in the policy never leaves anyone without a way forward.
-//!
-//! While blocked, the interface shows a popup that cannot be closed, and Starex refuses to start
-//! any game, however it is asked (Play, a shortcut, a `starex://` link, the tray).
-
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -28,39 +12,27 @@ use crate::state::AppState;
 
 const POLICY_URL: &str = "https://raw.githubusercontent.com/setjet/starex/main/policy.json";
 const CACHE: &str = "version-policy.json";
-/// How often a running Starex looks again.
 const CHECK_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
 
-/// Tells the interface the block changed (`null` when lifted).
 pub const POLICY_EVENT: &str = "starex://version-policy";
-/// Progress of the required update's download.
 pub const UPDATE_PROGRESS_EVENT: &str = "starex://update-progress";
 
-/// What the maintainer published.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Policy {
-    /// Raised with every change, so an older signed policy can never replace a newer one.
     pub serial: u64,
-    /// Versions older than this must update.
     pub minimum_version: Option<String>,
-    /// These exact versions must update.
     pub blocked: Vec<String>,
-    /// Shown in the popup: why the update is needed.
     pub message: String,
 }
 
-/// This version is blocked.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Block {
     pub message: String,
-    /// A newer version is ready to install.
     pub update_ready: bool,
 }
 
-/// Whether the policy applies at all: never in a private test build (it has no updater), and in
-/// development only when `STAREX_POLICY_URL` points it somewhere to test.
 fn active() -> bool {
     if starex_core::TEST_BUILD.is_some() {
         return false;
@@ -72,8 +44,6 @@ fn policy_url() -> String {
     std::env::var("STAREX_POLICY_URL").unwrap_or_else(|_| POLICY_URL.to_owned())
 }
 
-/// Starts checking: the kept policy applies at once (so nothing can be launched before the first
-/// check), then the published one is checked now and every few hours.
 pub fn start(app: &AppHandle) {
     if !active() {
         return;
@@ -81,12 +51,10 @@ pub fn start(app: &AppHandle) {
     let state = app.state::<AppState>();
     let message = match kept(app) {
         Kept::Genuine(policy) => blocks(&policy, app),
-        // A kept policy that was changed on disk proves nothing, so it cannot lift a block.
         Kept::Tampered => Some(DEFAULT_MESSAGE.to_owned()),
         Kept::Nothing => None,
     };
     if let Some(message) = message {
-        // Until the server is asked, assume an update is needed but not yet ready.
         *state.block() = Some(Block {
             message,
             update_ready: false,
@@ -106,8 +74,6 @@ pub fn start(app: &AppHandle) {
     }
 }
 
-/// Downloads the published policy, keeps it when it is genuine and newer, decides whether this
-/// version is blocked, and tells the interface.
 pub async fn refresh(app: &AppHandle) -> Option<Block> {
     if !active() {
         return None;
@@ -115,14 +81,12 @@ pub async fn refresh(app: &AppHandle) -> Option<Block> {
     let state = app.state::<AppState>();
     let fetched = fetch(app).await;
     let message = match (fetched, kept(app)) {
-        // An older signed policy never replaces a newer one.
         (Some((published, _, _)), Kept::Genuine(kept)) if published.serial < kept.serial => blocks(&kept, app),
         (Some((published, raw, sig)), _) => {
             save(app, &raw, &sig);
             blocks(&published, app)
         }
         (None, Kept::Genuine(kept)) => blocks(&kept, app),
-        // Offline with a kept policy changed on disk: the block stands until a genuine one arrives.
         (None, Kept::Tampered) => Some(DEFAULT_MESSAGE.to_owned()),
         (None, Kept::Nothing) => None,
     };
@@ -134,12 +98,10 @@ pub async fn refresh(app: &AppHandle) -> Option<Block> {
                     message,
                     update_ready: true,
                 }),
-                // The server says this is the newest version: there is nothing to update to.
                 Ok(None) => {
                     log::warn!("the version policy blocks this version, but no newer version exists");
                     None
                 }
-                // The server cannot be reached: the block stands until it can.
                 Err(e) => {
                     log::info!("could not check for the required update: {e}");
                     Some(Block {
@@ -169,7 +131,6 @@ pub async fn refresh(app: &AppHandle) -> Option<Block> {
     block
 }
 
-/// The message to show when `policy` blocks this version.
 fn blocks(policy: &Policy, app: &AppHandle) -> Option<String> {
     let v = &app.package_info().version;
     let current = (v.major, v.minor, v.patch);
@@ -193,9 +154,9 @@ fn blocks(policy: &Policy, app: &AppHandle) -> Option<String> {
     })
 }
 
-const DEFAULT_MESSAGE: &str = "This version of Starex can no longer be used. Update to keep playing.";
+const DEFAULT_MESSAGE: &str =
+    "This version of Starex can no longer be used. We know this is not ideal and apologise for the inconvenience.";
 
-/// "0.2.3" (or "v0.2.3", or "0.2.3-beta") as (0, 2, 3).
 fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let core = text.trim().trim_start_matches('v');
     let core = core.split(['-', '+']).next()?;
@@ -204,7 +165,6 @@ fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
-/// The published policy and its signature, when they download and the signature is genuine.
 async fn fetch(app: &AppHandle) -> Option<(Policy, Vec<u8>, Vec<u8>)> {
     let http = &app.state::<AppState>().http;
     let url = policy_url();
@@ -226,7 +186,6 @@ async fn fetch(app: &AppHandle) -> Option<(Policy, Vec<u8>, Vec<u8>)> {
     }
 }
 
-/// The policy in `raw`, if `sig` is its genuine signature by Starex's update key.
 fn verify(app: &AppHandle, raw: &[u8], sig: &[u8]) -> Option<Policy> {
     let key = public_key(app)?;
     verify_with(&key, raw, sig)
@@ -240,22 +199,18 @@ fn verify_with(key: &PublicKey, raw: &[u8], sig: &[u8]) -> Option<Policy> {
     serde_json::from_slice(raw).ok()
 }
 
-/// The updater's public key, built into the app's configuration.
 fn public_key(app: &AppHandle) -> Option<PublicKey> {
     let b64 = app.config().plugins.0.get("updater")?.get("pubkey")?.as_str()?;
     let text = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(b64).ok()?).ok()?;
     PublicKey::decode(&text).ok()
 }
 
-/// The policy kept in the data folder.
 enum Kept {
     Nothing,
     Genuine(Policy),
-    /// There, but its signature does not match: it was changed on disk.
     Tampered,
 }
 
-/// The kept policy, verified again every time it is read.
 fn kept(app: &AppHandle) -> Kept {
     let root = &app.state::<AppState>().paths.root;
     let raw = fs::read(root.join(CACHE));
@@ -263,7 +218,6 @@ fn kept(app: &AppHandle) -> Kept {
     match (raw, sig) {
         (Err(_), Err(_)) => Kept::Nothing,
         (Ok(raw), Ok(sig)) => verify(app, &raw, &sig).map_or(Kept::Tampered, Kept::Genuine),
-        // One file without the other was not left by Starex, which writes both.
         _ => Kept::Tampered,
     }
 }
@@ -279,7 +233,6 @@ fn save(app: &AppHandle, raw: &[u8], sig: &[u8]) {
     }
 }
 
-/// The updater, pointed at `STAREX_UPDATE_URL` when set (for testing in development).
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     let mut builder = app.updater_builder();
     if cfg!(debug_assertions)
@@ -298,7 +251,6 @@ struct UpdateProgress {
     total: Option<u64>,
 }
 
-/// Downloads and installs the required update, then restarts Starex.
 pub async fn install(app: &AppHandle) -> Result<(), String> {
     let update = updater(app)?
         .check()
@@ -344,14 +296,12 @@ mod tests {
 
     #[test]
     fn rejects_unsigned_and_tampered_policies() {
-        // Starex's real update key, as in tauri.conf.json.
         let pubkey = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIzRjA2QkQ3REVGNUMzOUEKUldTYXcvWGUxMnZ3STBjM2F6TnBUZStnNnZYWEFnN0NMNmRHd1JNb1ZoZWIxek1MSEI2YWtiRDcK";
         let text = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(pubkey).unwrap()).unwrap();
         let key = PublicKey::decode(&text).unwrap();
         let raw = br#"{"serial": 1, "minimumVersion": "9.9.9"}"#;
         assert_eq!(verify_with(&key, raw, b""), None, "no signature");
         assert_eq!(verify_with(&key, raw, b"not base64 at all"), None, "garbage signature");
-        // The repository's own signed policy, when present, verifies; changed by one byte, it does not.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         if let (Ok(raw), Ok(sig)) = (
             fs::read(root.join("policy.json")),
