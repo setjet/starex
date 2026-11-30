@@ -8,7 +8,6 @@ use serde::de::DeserializeOwned;
 
 use crate::{Error, Result};
 
-/// Seconds since the Unix epoch.
 pub fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -16,7 +15,6 @@ pub fn now_secs() -> u64 {
         .unwrap_or_default()
 }
 
-/// Reads a JSON file. `Ok(None)` means the file does not exist.
 pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -29,7 +27,6 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     })
 }
 
-/// Writes JSON through a temporary file and a rename, so a crash never leaves a half-written file.
 pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| Error::io("create", parent, e))?;
@@ -48,7 +45,6 @@ pub(crate) fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<
     fs::rename(&tmp, path).map_err(|e| Error::io("save", path, e))
 }
 
-/// Lower-case letters and digits only: "Grand_Theft-Auto VI" -> "grandtheftautovi".
 pub(crate) fn normalize(text: &str) -> String {
     text.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -56,7 +52,6 @@ pub(crate) fn normalize(text: &str) -> String {
         .collect()
 }
 
-/// Lower-case alphanumeric words, splitting on separators and camelCase boundaries.
 pub(crate) fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
