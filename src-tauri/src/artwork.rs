@@ -1,6 +1,3 @@
-//! Game artwork: copying the user's own images, and fetching from SteamGridDB when the user has
-//! added an API key.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,8 +16,6 @@ fn image_ext(path: &Path) -> Option<String> {
     IMAGE_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
 }
 
-/// Removes the stored file for `kind`. Each version gets a new file name, so the webview never
-/// shows a cached older image.
 fn clear(dir: &Path, kind: ArtworkKind) {
     let prefix = format!("{}-", kind.as_str());
     if let Ok(entries) = fs::read_dir(dir) {
@@ -43,7 +38,6 @@ fn destination(paths: &Paths, game_id: &str, kind: ArtworkKind, ext: &str) -> Re
     Ok(dir.join(format!("{}-{stamp}.{ext}", kind.as_str())))
 }
 
-/// Copies an image the user chose into Starex's artwork folder and returns the stored path.
 pub fn import(paths: &Paths, game_id: &str, kind: ArtworkKind, source: &Path) -> Result<PathBuf, String> {
     let ext = image_ext(source).ok_or("Choose a PNG, JPEG, WebP, GIF or AVIF image.")?;
     let meta = fs::metadata(source).map_err(|e| format!("Could not read {}: {e}", source.display()))?;
@@ -55,9 +49,6 @@ pub fn import(paths: &Paths, game_id: &str, kind: ArtworkKind, source: &Path) ->
     Ok(trimmed_if_logo(kind, dest))
 }
 
-/// A logo with its empty transparent edges trimmed, or the same file when there is nothing to trim
-/// (or it is not a PNG). Launchers ship logos on a large transparent canvas (Steam's are 1280x720),
-/// which made them look small on the game page.
 fn trimmed_if_logo(kind: ArtworkKind, stored: PathBuf) -> PathBuf {
     if kind != ArtworkKind::Logo {
         return stored;
@@ -75,9 +66,6 @@ fn trimmed_if_logo(kind: ArtworkKind, stored: PathBuf) -> PathBuf {
     }
 }
 
-/// Crops a PNG to the part that is not transparent, plus a hairline margin, and saves it next to
-/// the original under a new name. `None` when it has no transparency or is already tight. The
-/// original file is left in place.
 pub fn trim_transparent_edges(path: &Path) -> Result<Option<PathBuf>, String> {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
         return Ok(None);
@@ -89,7 +77,6 @@ pub fn trim_transparent_edges(path: &Path) -> Result<Option<PathBuf>, String> {
     let mut buffer = vec![0; reader.output_buffer_size().ok_or("the image is too large")?];
     let info = reader.next_frame(&mut buffer).map_err(|e| e.to_string())?;
     let (width, height) = (info.width as usize, info.height as usize);
-    // Every pixel as RGBA; images without an alpha channel have nothing to trim.
     let rgba: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => buffer[..width * height * 4].to_vec(),
         png::ColorType::GrayscaleAlpha => buffer[..width * height * 2]
@@ -103,12 +90,10 @@ pub fn trim_transparent_edges(path: &Path) -> Result<Option<PathBuf>, String> {
     let Some((left, top, right, bottom)) = opaque_bounds(width, height, |x, y| rgba[(y * width + x) * 4 + 3]) else {
         return Ok(None);
     };
-    // A hairline of space keeps soft edges and shadows whole.
     let margin = (width.max(height) / 100).max(2);
     let (left, top) = (left.saturating_sub(margin), top.saturating_sub(margin));
     let (right, bottom) = ((right + margin).min(width - 1), (bottom + margin).min(height - 1));
     let (new_width, new_height) = (right - left + 1, bottom - top + 1);
-    // Already tight: trimming would save less than 3% on every side.
     if new_width * 100 >= width * 97 && new_height * 100 >= height * 97 {
         return Ok(None);
     }
@@ -136,9 +121,6 @@ pub fn trim_transparent_edges(path: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(dest))
 }
 
-/// Trims, once, the logos stored before Starex trimmed them, in the background. A marker file in
-/// the artwork folder records that it ran. Each game's old logo file stays until its logo is next
-/// changed, so a window that loaded the old path never shows a missing image.
 pub fn trim_stored_logos_once(app: tauri::AppHandle) {
     use tauri::{Emitter, Manager};
     std::thread::spawn(move || {
@@ -178,7 +160,6 @@ pub fn trim_stored_logos_once(app: tauri::AppHandle) {
     });
 }
 
-/// The smallest box around every pixel that is more than faintly visible.
 fn opaque_bounds(
     width: usize,
     height: usize,
@@ -199,8 +180,6 @@ fn opaque_bounds(
     (left != usize::MAX).then_some((left, top, right, bottom))
 }
 
-/// Copies the user's backdrop image into the artwork folder (the only folder the window may load
-/// images from) and returns its new path. Earlier backdrops are deleted.
 pub fn import_backdrop(paths: &Paths, source: &Path) -> Result<PathBuf, String> {
     let ext = image_ext(source).ok_or("Choose a PNG, JPEG, WebP, GIF or AVIF image.")?;
     let meta = fs::metadata(source).map_err(|e| format!("Could not read {}: {e}", source.display()))?;
@@ -227,7 +206,6 @@ pub fn remove_all(paths: &Paths, game_id: &str) {
     let _ = fs::remove_dir_all(paths.artwork_dir(game_id));
 }
 
-/// Imports the artwork found inside the game folder into empty slots.
 pub fn import_detected(paths: &Paths, game_id: &str, artwork: &mut Artwork, detected: &Artwork) {
     for kind in ArtworkKind::ALL {
         if artwork.get(kind).is_some() {
@@ -308,8 +286,6 @@ async fn download(client: &reqwest::Client, url: &str) -> Result<(Vec<u8>, Strin
     Ok((bytes.to_vec(), ext))
 }
 
-/// Fetches artwork for `name` from SteamGridDB. With `overwrite` false, only empty slots of
-/// `current` are filled. Returns the updated artwork.
 pub async fn fetch_steamgriddb(
     client: &reqwest::Client,
     paths: &Paths,
@@ -380,7 +356,6 @@ mod tests {
         assert_eq!(super::url_encode("Half-Life 2: Ep"), "Half-Life%202%3A%20Ep");
     }
 
-    /// Writes a `width` x `height` transparent PNG with an opaque block at `block`.
     fn logo(path: &std::path::Path, width: u32, height: u32, block: (u32, u32, u32, u32)) {
         let mut data = vec![0u8; (width * height * 4) as usize];
         for y in block.1..block.3 {
@@ -398,7 +373,6 @@ mod tests {
         writer.finish().unwrap();
     }
 
-    /// A scratch folder removed when the test ends.
     struct Dir(std::path::PathBuf);
     impl Dir {
         fn path(&self) -> &std::path::Path {
@@ -422,7 +396,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("starex-trim-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let dir = Dir(dir);
-        // Like Steam: a 1280x720 canvas with the logo in a small part of it.
         let padded = dir.path().join("logo-1.png");
         logo(&padded, 1280, 720, (100, 400, 500, 600));
         let trimmed = super::trim_transparent_edges(&padded)
@@ -431,7 +404,6 @@ mod tests {
         let (w, h) = size(&trimmed);
         assert!((400..=430).contains(&w) && (200..=230).contains(&h), "{w}x{h}");
 
-        // A logo already cropped tight stays as it is.
         let tight = dir.path().join("logo-2.png");
         logo(&tight, 400, 200, (2, 2, 398, 198));
         assert!(super::trim_transparent_edges(&tight).unwrap().is_none());
