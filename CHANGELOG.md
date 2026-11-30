@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.5](https://github.com/setjet/starex/compare/v0.3.0...v0.4.5) (2026-11-30)
+
+
+### Features
+
+* hand the data folder to the changelog so it can keep a copy ([018c1ba](https://github.com/setjet/starex/commit/018c1bad2c4e466f256e4a5ee267c95bd59bd7e8))
+* install games from GitHub releases (experimental) ([713680b](https://github.com/setjet/starex/commit/713680bf0e62528d6aa6146958a0791103c864fd))
+* option to delete a game's files when removing it ([4bf9b15](https://github.com/setjet/starex/commit/4bf9b15078d1058e736a76ec6800505b6d7ae441))
+* simpler update popups with progress in the button ([70c135d](https://github.com/setjet/starex/commit/70c135d543de575815a137b40f3c44e9c2a7ba4c))
+* six interface languages: English, Chinese, Spanish, French, Portuguese and Russian ([9a6bcaf](https://github.com/setjet/starex/commit/9a6bcafe68e114d7c548d446ecb3efc67f3d6522))
+* the changelog keeps the last release notes it loaded ([4326f6a](https://github.com/setjet/starex/commit/4326f6ad970774ad92235ea6d63dde6dbf875d76))
+
 ## [0.3.0](https://github.com/setjet/starex/compare/v0.2.0...v0.3.0) (2026-11-28)
 
 
