@@ -1,5 +1,3 @@
-/* Buttons ------------------------------------------------------------------------------------- */
-
 .btn {
   position: relative;
   display: inline-flex;
@@ -123,8 +121,6 @@
   opacity: 0.8;
 }
 
-/* Icon buttons */
-
 .icon-btn {
   display: inline-grid;
   flex: 0 0 auto;
@@ -208,8 +204,6 @@
   pointer-events: none;
 }
 
-/* Inputs -------------------------------------------------------------------------------------- */
-
 .input {
   width: 100%;
   min-width: 0;
@@ -265,8 +259,6 @@
   color: var(--sx-text-muted);
   font-size: var(--sx-text-sm);
 }
-
-/* Switch -------------------------------------------------------------------------------------- */
 
 .switch-field {
   display: flex;
@@ -345,8 +337,6 @@
   pointer-events: none;
 }
 
-/* Segmented control */
-
 .segmented {
   display: inline-flex;
   flex: 0 0 auto;
@@ -380,8 +370,6 @@
     color: var(--sx-text-primary);
   }
 }
-
-/* Chips and badges ---------------------------------------------------------------------------- */
 
 .chip {
   display: inline-flex;
@@ -442,8 +430,6 @@
   color: var(--sx-text-muted);
 }
 
-/* Progress ------------------------------------------------------------------------------------ */
-
 .progress {
   position: relative;
   height: 4px;
@@ -474,8 +460,6 @@
   }
 }
 
-/* Menu ---------------------------------------------------------------------------------------- */
-
 .menu {
   position: fixed;
   z-index: var(--sx-layer-menu);
@@ -489,6 +473,10 @@
     0 0 0 1px var(--sx-ring);
   animation: menu-in var(--sx-duration-normal) var(--sx-ease-out) both;
   transform-origin: top right;
+}
+
+body[data-dialog-open] .menu {
+  z-index: calc(var(--sx-layer-dialog) + 1);
 }
 
 @keyframes menu-in {
@@ -551,8 +539,6 @@
 .menu-check {
   background: radial-gradient(circle, var(--sx-text-primary) 0 3px, transparent 3.5px);
 }
-
-/* Toasts -------------------------------------------------------------------------------------- */
 
 .toasts {
   position: fixed;
