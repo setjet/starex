@@ -1,6 +1,3 @@
-//! Desktop and Start menu shortcuts that start a game through Starex, and the
-//! `starex://play/<game>` links that do the same from anywhere (a browser, a Stream Deck).
-
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -20,13 +17,10 @@ pub enum Place {
     StartMenu,
 }
 
-/// The link that starts `game` through Starex.
 pub fn link(game_id: &str) -> String {
     format!("{SCHEME}://play/{game_id}")
 }
 
-/// The game a launch request names: `--play <id>` on the command line, or a `starex://play/<id>`
-/// link. Only plain game ids (letters and digits) are accepted.
 pub fn requested_game<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     let args: Vec<String> = args.into_iter().collect();
     let id = args
@@ -47,7 +41,6 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
-/// Starex's own program: the AppImage on Linux, the running executable elsewhere.
 fn starex_program() -> Result<PathBuf, String> {
     if let Some(appimage) = std::env::var_os("APPIMAGE") {
         return Ok(PathBuf::from(appimage));
@@ -55,7 +48,6 @@ fn starex_program() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| format!("Could not find Starex's own program: {e}"))
 }
 
-/// Creates a shortcut that starts `game` through Starex and returns where it was saved.
 pub fn create(game: &Game, place: Place) -> Result<PathBuf, String> {
     let name = saves::folder_name(&game.name);
     platform::create(game, place, &name, &starex_program()?)
@@ -81,7 +73,6 @@ mod platform {
         std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
         let file = folder.join(format!("{name}.lnk"));
 
-        // Shell links are COM objects: create them on a thread of their own.
         let (file_c, starex_c, game_c) = (file.clone(), starex.to_path_buf(), game.clone());
         std::thread::spawn(move || write_link(&file_c, &starex_c, &game_c))
             .join()
@@ -102,7 +93,6 @@ mod platform {
                 if let Some(dir) = starex.parent() {
                     link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
                 }
-                // The game's own icon, from its executable.
                 let icon = if game.executable.is_file() {
                     &game.executable
                 } else {
