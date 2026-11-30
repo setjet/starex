@@ -1,7 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { createEffect, createResource, For, on, Show } from "solid-js";
 import { api } from "../lib/api";
-import { count } from "../lib/format";
+import { backendText } from "../lib/backendText";
 import {
   addMod,
   cancelAddMod,
@@ -24,8 +24,8 @@ import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Menu } from "./ui/Menu";
 import { Spinner } from "./ui/Spinner";
+import { t, tn } from "../lib/i18n";
 
-/** The game's mods: add them, switch them on and off, and see which one wins a shared file. */
 export function ModsPanel(props: { game: Game }) {
   const id = () => props.game.id;
   const list = () => mods.lists[id()];
@@ -36,36 +36,34 @@ export function ModsPanel(props: { game: Game }) {
   const anyOn = () => (list() ?? []).some((m) => m.enabled);
 
   createEffect(on(id, (gameId) => void loadMods(gameId)));
-  // After the game closes, show how its mods did.
   createEffect(
     on(running, (now, before) => {
       if (before && !now) void loadMods(id());
     }, { defer: true }),
   );
-  // A launcher's game with anti-cheat keeps a reminder above its mods (its warning came first).
   const [antiCheat] = createResource(
     () => (props.game.source ? id() : null),
     (gameId) => api.modAntiCheat(gameId).catch(() => null),
   );
 
   const pickArchive = async () => {
-    const picked = await open({ title: "Choose a mod", filters: [{ name: "Mod archives", extensions: MOD_ARCHIVES }] });
+    const picked = await open({ title: t("mods.chooseMod"), filters: [{ name: t("mods.archives"), extensions: MOD_ARCHIVES }] });
     if (typeof picked === "string") void addMod(id(), picked);
   };
   const pickFolder = async () => {
-    const picked = await open({ directory: true, title: "Choose the mod's folder" });
+    const picked = await open({ directory: true, title: t("mods.chooseFolder") });
     if (typeof picked === "string") void addMod(id(), picked);
   };
 
   const summary = () => {
     const all = list() ?? [];
-    if (testing()) return "Testing your mods";
-    if (running()) return "Close the game to change its mods.";
-    if (all.length === 0) return "No mods yet";
+    if (testing()) return t("mods.testing");
+    if (running()) return t("mods.closeToChange");
+    if (all.length === 0) return t("mods.none");
     const on = all.filter((m) => m.enabled).length;
     const attention = all.filter((m) => m.enabled && m.warnings.length > 0).length;
-    const state = `${count(all.length, "mod")} · ${on === all.length ? "all on" : `${on} on`}`;
-    return attention > 0 ? `${state} · ${attention} ${attention === 1 ? "needs" : "need"} attention` : state;
+    const state = `${tn("count.mod", all.length)} · ${on === all.length ? t("mods.allOn") : t("mods.someOn", { n: on })}`;
+    return attention > 0 ? `${state} · ${tn("mods.attention", attention)}` : state;
   };
 
   return (
@@ -73,7 +71,7 @@ export function ModsPanel(props: { game: Game }) {
       <header class="panel-header">
         <div class="panel-heading">
           <h2 id="mods-title" class="panel-title">
-            Mods
+            {t("mods.title")}
           </h2>
           <p class="panel-subtitle">{summary()}</p>
         </div>
@@ -84,21 +82,21 @@ export function ModsPanel(props: { game: Game }) {
               variant="ghost"
               icon={<Play />}
               disabled={busy() || running()}
-              title="Opens the game for a few seconds to see that it starts with your mods"
+              title={t("mods.testHint")}
               onClick={() => void testMods(id(), props.game.name)}
             >
-              Test
+              {t("mods.test")}
             </Button>
           </Show>
           <Menu
             align="end"
             items={() => [
-              { label: "From a .zip or .7z…", icon: <FileArchive />, onSelect: () => void pickArchive() },
-              { label: "From a folder…", icon: <FolderOpen />, onSelect: () => void pickFolder() },
+              { label: t("mods.fromArchive"), icon: <FileArchive />, onSelect: () => void pickArchive() },
+              { label: t("mods.fromFolder"), icon: <FolderOpen />, onSelect: () => void pickFolder() },
             ]}
             trigger={(p) => (
               <Button size="sm" icon={<Plus />} disabled={busy() || running()} {...p}>
-                Add mod
+                {t("mods.add")}
                 <ChevronDown class="mods-add-chevron" />
               </Button>
             )}
@@ -110,9 +108,7 @@ export function ModsPanel(props: { game: Game }) {
         {(name) => (
           <div class="mods-alert" role="note">
             <ShieldAlert />
-            <span>
-              This game uses {name()}. Using mods in this game can get your account banned permanently.
-            </span>
+            <span>{t("mods.antiCheat", { name: name() })}</span>
           </div>
         )}
       </Show>
@@ -122,7 +118,7 @@ export function ModsPanel(props: { game: Game }) {
           <div class="task-row">
             <span class="task-label">
               <Spinner size={14} />
-              Testing · {props.game.name} opens for 20 seconds, then closes
+              {t("mods.testingNote", { name: props.game.name })}
             </span>
           </div>
         </div>
@@ -134,10 +130,10 @@ export function ModsPanel(props: { game: Game }) {
             <div class="task-row">
               <span class="task-label">
                 <Spinner size={14} />
-                Adding {name()} · unpacking and checking for viruses
+                {t("mods.adding", { name: name() })}
               </span>
               <Button variant="ghost" size="sm" onClick={() => void cancelAddMod(id())}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           </div>
@@ -160,11 +156,8 @@ export function ModsPanel(props: { game: Game }) {
                   />
                 </svg>
               </span>
-              <span class="mods-empty-title">Add your first mod</span>
-              <span class="mods-empty-detail">
-                Drop a .zip or .7z on this window, or choose one. Starex puts its files where the game loads them, and turning
-                it off puts the game back exactly as it was.
-              </span>
+              <span class="mods-empty-title">{t("mods.emptyTitle")}</span>
+              <span class="mods-empty-detail">{t("mods.emptyText")}</span>
             </button>
           </Show>
         }
@@ -191,24 +184,29 @@ function ModRow(props: { game: Game; mod: ModEntry; first: boolean; last: boolea
   const gameId = () => props.game.id;
   const changing = () => mods.changing[gameId()] === props.mod.id;
 
-  /** One quiet line: what would stop the mod working, else what it does next to the others. */
   const note = (): { tone: string; text: string; title?: string } | null => {
     const m = props.mod;
     const warning = m.warnings[0];
     if (warning) {
-      const more = m.warnings.length > 1 ? ` (+${m.warnings.length - 1} more)` : "";
-      return { tone: "warn", text: `${warning.message}${more}`, title: m.warnings.map((w) => w.message).join("\n") };
+      const more = m.warnings.length > 1 ? t("mods.more", { n: m.warnings.length - 1 }) : "";
+      return { tone: "warn", text: `${backendText(warning.message)}${more}`, title: m.warnings.map((w) => backendText(w.message)).join("\n") };
     }
     if (!m.enabled) return null;
-    if (m.lastLaunch?.outcome === "crashed") return { tone: "warn", text: "The game crashed the last time it ran with this on" };
+    if (m.lastLaunch?.outcome === "crashed") return { tone: "warn", text: t("mods.crashedLast") };
     if (m.lastLaunch?.outcome === "failedToLoad") {
-      return { tone: "warn", text: "Failed to load last launch", title: m.lastLaunch.detail ?? undefined };
+      return { tone: "warn", text: t("mods.failedLast"), title: m.lastLaunch.detail ?? undefined };
     }
     const lost = m.overriddenBy[0];
-    if (lost) return { tone: "quiet", text: `${count(lost.files, "file")} replaced by ${lost.name}${m.overriddenBy.length > 1 ? " and others" : ""}` };
+    if (lost) {
+      const vars = { files: tn("count.file", lost.files), name: lost.name };
+      return { tone: "quiet", text: m.overriddenBy.length > 1 ? t("mods.replacedByOthers", vars) : t("mods.replacedBy", vars) };
+    }
     const won = m.overrides[0];
-    if (won) return { tone: "info", text: `Wins ${count(won.files, "shared file")} over ${won.name}${m.overrides.length > 1 ? " and others" : ""}` };
-    if (m.scan?.status === "unavailable") return { tone: "warn", text: "Not checked for viruses: no antivirus was available" };
+    if (won) {
+      const vars = { files: tn("count.sharedFile", won.files), name: won.name };
+      return { tone: "info", text: m.overrides.length > 1 ? t("mods.winsOthers", vars) : t("mods.wins", vars) };
+    }
+    if (m.scan?.status === "unavailable") return { tone: "warn", text: t("mods.notScanned") };
     return null;
   };
 
@@ -224,9 +222,9 @@ function ModRow(props: { game: Game; mod: ModEntry; first: boolean; last: boolea
           {props.mod.name}
         </span>
         <span class="mod-meta">
-          {kindLabel[props.mod.kind]} · {count(props.mod.files, "file")}
-          <Show when={props.mod.enabled && props.mod.replaces > 0}> · replaces {count(props.mod.replaces, "game file")}</Show>
-          <Show when={props.mod.enabled && props.mod.lastLaunch?.outcome === "worked"}> · worked last launch</Show>
+          {kindLabel(props.mod.kind)} · {tn("count.file", props.mod.files)}
+          <Show when={props.mod.enabled && props.mod.replaces > 0}>{t("mods.replaces", { files: tn("count.gameFile", props.mod.replaces) })}</Show>
+          <Show when={props.mod.enabled && props.mod.lastLaunch?.outcome === "worked"}>{t("mods.workedLast")}</Show>
         </span>
         <Show when={note()}>
           {(n) => (
@@ -240,7 +238,7 @@ function ModRow(props: { game: Game; mod: ModEntry; first: boolean; last: boolea
         type="button"
         role="switch"
         class="switch"
-        aria-label={`${props.mod.name} on`}
+        aria-label={t("mods.switch", { name: props.mod.name })}
         aria-checked={props.mod.enabled}
         data-checked={props.mod.enabled || undefined}
         disabled={props.busy}
@@ -252,15 +250,15 @@ function ModRow(props: { game: Game; mod: ModEntry; first: boolean; last: boolea
         align="end"
         items={() => [
           ...(props.mod.warnings.some((w) => w.kind === "gameUpdated")
-            ? [{ label: "It still works", icon: <CircleCheck />, disabled: props.busy, onSelect: () => void confirmMod(gameId(), props.mod) }]
+            ? [{ label: t("mods.stillWorks"), icon: <CircleCheck />, disabled: props.busy, onSelect: () => void confirmMod(gameId(), props.mod) }]
             : []),
-          { label: "Load earlier", icon: <ArrowUp />, disabled: props.first || props.busy, onSelect: () => void moveMod(gameId(), props.mod, -1) },
-          { label: "Load later", icon: <ArrowDown />, disabled: props.last || props.busy, onSelect: () => void moveMod(gameId(), props.mod, 1) },
-          { label: "Show in game folder", icon: <FolderOpen />, onSelect: () => void api.revealMod(gameId(), props.mod.id) },
-          { label: "Remove", icon: <Trash2 />, danger: true, separatorBefore: true, disabled: props.busy, onSelect: () => void removeMod(gameId(), props.mod) },
+          { label: t("mods.loadEarlier"), icon: <ArrowUp />, disabled: props.first || props.busy, onSelect: () => void moveMod(gameId(), props.mod, -1) },
+          { label: t("mods.loadLater"), icon: <ArrowDown />, disabled: props.last || props.busy, onSelect: () => void moveMod(gameId(), props.mod, 1) },
+          { label: t("mods.reveal"), icon: <FolderOpen />, onSelect: () => void api.revealMod(gameId(), props.mod.id) },
+          { label: t("mods.remove"), icon: <Trash2 />, danger: true, separatorBefore: true, disabled: props.busy, onSelect: () => void removeMod(gameId(), props.mod) },
         ]}
         trigger={(p) => (
-          <button type="button" class="mod-more" aria-label={`More for ${props.mod.name}`} {...p}>
+          <button type="button" class="mod-more" aria-label={t("mods.moreFor", { name: props.mod.name })} {...p}>
             <Ellipsis />
           </button>
         )}
@@ -269,21 +267,20 @@ function ModRow(props: { game: Game; mod: ModEntry; first: boolean; last: boolea
   );
 }
 
-/** The game crashed right after mods were turned on: offer to turn them off again. */
 export function ModCrashDialog(props: { game: Game; suspects: ModSuspect[] }) {
   const names = () => listNames(props.suspects.map((s) => s.name));
-  const them = () => (props.suspects.length === 1 ? "it" : "them");
+  const one = () => props.suspects.length === 1;
   return (
     <Dialog
-      title={`${props.game.name} crashed`}
-      description={`It crashed right after you turned on ${names()}. Turn ${them()} off to put the game back the way it was when it last worked.`}
+      title={t("mods.crashed", { name: props.game.name })}
+      description={t(one() ? "mods.crashedOne" : "mods.crashedMany", { names: names() })}
       onClose={() => setDialog(null)}
       size="sm"
       footer={
         <>
           <div class="dialog-footer-spacer" />
           <Button variant="secondary" onClick={() => setDialog(null)}>
-            Keep on
+            {t("mods.keepOn")}
           </Button>
           <Button
             variant="primary"
@@ -293,12 +290,12 @@ export function ModCrashDialog(props: { game: Game; suspects: ModSuspect[] }) {
               void turnOffSuspects(props.game.id, props.suspects.map((s) => s.id));
             }}
           >
-            Turn {them()} off
+            {one() ? t("mods.turnOffOne") : t("mods.turnOffMany")}
           </Button>
         </>
       }
     >
-      <p class="panel-note">You can turn {them()} back on anytime in the game's Mods panel.</p>
+      <p class="panel-note">{one() ? t("mods.backOnOne") : t("mods.backOnMany")}</p>
     </Dialog>
   );
 }
