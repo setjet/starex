@@ -1,6 +1,3 @@
-// A demo backend for working on the interface in a plain browser (`bun run dev:web`).
-// It is loaded only in development and only when Tauri is absent, so it never ships.
-
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { Game, ModEntry, Settings, VerifyReport } from "../lib/types";
@@ -43,7 +40,6 @@ function game(id: string, name: string, extra: Partial<Game>): Game {
   };
 }
 
-/** Two weeks of believable sessions for the activity chart. */
 function demoHistory() {
   const sessions: { start: number; end: number }[] = [];
   const lengths = [0, 1.6, 0.7, 0, 2.4, 1.1, 3.2, 0.5, 0, 1.9, 2.7, 0, 1.3, 0.8];
@@ -114,16 +110,17 @@ let settings: Settings = {
   accent: "blue",
   theme: "dark",
   launchAnimation: true,
+  updateAnimation: true,
   welcomeSeen: false,
   steamApiKey: "",
   steamId: "",
   autoImportStores: false,
   removedStoreGames: [],
+  language: "en",
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Demo mods by game, with the files each brings so the list can show shared files. */
 type DemoMod = Omit<ModEntry, "overrides" | "overriddenBy" | "replaces" | "warnings" | "lastLaunch"> & {
   paths: string[];
   replacesGame: number;
@@ -270,7 +267,6 @@ export function installDemo() {
           return g;
         }
         case "check_runtimes":
-          // Ember & Ash shows the missing-runtime dialog.
           return id === "ember"
             ? [
                 {
@@ -347,7 +343,6 @@ export function installDemo() {
         case "import_games": {
           await sleep(500);
           const list = args.games as { source: Game["source"]; name: string; installDir: string; executable: string }[];
-          // Fresh objects, like the real backend; the store adds them to the library.
           return list.map((g, i) => game(`import-${Date.now()}-${i}`, g.name, { source: g.source, installDir: g.installDir, executable: g.executable, addedAt: Math.floor(Date.now() / 1000) }));
         }
         case "steam_account":
@@ -433,7 +428,6 @@ export function installDemo() {
           for (const m of demoMods[id] ?? []) if (m.enabled && !m.warnings?.length) m.lastLaunch = { at: Math.floor(Date.now() / 1000), outcome: "worked", detail: null };
           return { worked: true, seconds: 20, mods: modOverview(id) };
         }
-        // Add ?blocked to the address to preview the update-required popup.
         case "version_policy":
         case "check_version_policy":
           return new URLSearchParams(location.search).has("blocked")
@@ -450,8 +444,6 @@ export function installDemo() {
           return id === "tidal" || id === "nebula" ? "Easy Anti-Cheat" : null;
         case "set_mods_enabled": {
           await sleep(300);
-          // A changed copy, like the real backend sends: the app holds the demo's own objects, and
-          // changing those directly would slip past its change tracking.
           const g = games.find((x) => x.id === id);
           return g ? { ...(JSON.parse(JSON.stringify(g)) as Game), modsEnabled: args.enabled as boolean } : null;
         }
@@ -461,6 +453,49 @@ export function installDemo() {
           if (m) m.warnings = [];
           return modOverview(id);
         }
+        case "github_lookup": {
+          await sleep(700);
+          const link = String(args.link);
+          const m = /(?:github\.com\/)?([\w-]+)\/([\w.-]+)/.exec(link);
+          if (!m) throw "Paste a GitHub link, like github.com/owner/project.";
+          if (/missing/i.test(link)) throw "Starex could not find that project on GitHub. Check the link. Private projects cannot be installed.";
+          if (/toofast/i.test(link)) throw "Wow, you're going too fast. Try again in a few minutes.";
+          if (/source/i.test(link)) throw "This release has no .zip or .7z download to install. It may only have the source code.";
+          return {
+            owner: m[1],
+            repo: m[2],
+            tag: "v0.9.2",
+            name: "Community build 0.9.2",
+            publishedAt: new Date(Date.now() - 3 * day * 1000).toISOString(),
+            prerelease: /beta/i.test(link),
+            assets: [
+              { name: `${m[2]}-win64.zip`, size: 3_480_000_000 },
+              { name: `${m[2]}-win64-lite.7z`, size: 1_920_000_000 },
+            ],
+            installDir: "C:\\Users\\you\\Games",
+          };
+        }
+        case "github_install": {
+          const total = Number(args.size);
+          for (let i = 1; i <= 20; i++) {
+            await sleep(180);
+            void emit("starex://task-progress", {
+              gameId: args.taskId,
+              task: "download",
+              progress: { doneFiles: 0, totalFiles: 0, doneBytes: (total * i) / 20, totalBytes: total },
+            });
+          }
+          void emit("starex://task-progress", {
+            gameId: args.taskId,
+            task: "unpack",
+            progress: { doneFiles: 0, totalFiles: 0, doneBytes: 0, totalBytes: 0 },
+          });
+          await sleep(1200);
+          void emit("starex://task-progress", { gameId: args.taskId, task: "download", progress: { doneFiles: 0, totalFiles: 0, doneBytes: 0, totalBytes: 0 }, done: true });
+          return `${String(args.folder)}\\${String(args.repo)}`;
+        }
+        case "github_discard":
+          return null;
         case "launch_link":
           return `starex://play/${id}`;
         case "take_launch_request":
