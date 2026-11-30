@@ -3,10 +3,8 @@ import { fileUrl } from "../lib/api";
 import { lastPlayedOf, selectedGame, store } from "../lib/store";
 import { FadeImage } from "./GameArt";
 
-/** What fills the window behind the library and game pages (Settings > Appearance). */
 export function Backdrop() {
   const mode = () => store.settings.backdrop;
-  // The selected game's art, or the most recently played game's on the library page.
   const gameArt = () => {
     const game =
       selectedGame() ??
