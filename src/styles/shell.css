@@ -1,13 +1,9 @@
-/* The window: a dark frame holding the title bar and sidebar, with the page on a raised card. */
-
 .app {
   display: grid;
   grid-template-rows: var(--sx-titlebar) minmax(0, 1fr);
   height: 100%;
   background: var(--sx-bg-frame);
 }
-
-/* Title bar ----------------------------------------------------------------------------------- */
 
 .titlebar {
   display: flex;
@@ -100,7 +96,6 @@
   color: var(--sx-text-primary);
 }
 
-/* macOS draws its own window buttons on the left; leave room and hide ours. */
 .app[data-os="macos"] .titlebar {
   padding-left: 84px;
 }
@@ -112,8 +107,6 @@
 .app[data-os="macos"] .window-controls {
   display: none;
 }
-
-/* Shell --------------------------------------------------------------------------------------- */
 
 .shell {
   display: grid;
@@ -146,7 +139,6 @@
   min-height: 0;
 }
 
-/* Floats over the page (banner included) instead of taking a strip of its own. */
 .overlay-scrollbar {
   position: absolute;
   z-index: 5;
@@ -181,8 +173,6 @@
   width: 8px;
   background: rgba(255, 255, 255, 0.28);
 }
-
-/* Sidebar ------------------------------------------------------------------------------------- */
 
 .sidebar {
   display: flex;
@@ -442,8 +432,6 @@
   background: var(--sx-accent);
 }
 
-/* Game icons ---------------------------------------------------------------------------------- */
-
 .game-icon {
   position: relative;
   display: grid;
@@ -471,8 +459,6 @@
   letter-spacing: -0.02em;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
-
-/* Library ------------------------------------------------------------------------------------- */
 
 .library {
   padding: var(--sx-space-10) var(--sx-space-10) var(--sx-space-12);
@@ -655,8 +641,6 @@
     0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
-/* Empty library ------------------------------------------------------------------------------- */
-
 .empty {
   display: flex;
   flex-direction: column;
@@ -724,8 +708,6 @@
   font-size: var(--sx-text-sm);
 }
 
-/* Drop overlay -------------------------------------------------------------------------------- */
-
 .drop-overlay {
   position: fixed;
   z-index: var(--sx-layer-dialog);
@@ -761,8 +743,6 @@
     opacity: 0;
   }
 }
-
-/* First run ----------------------------------------------------------------------------------- */
 
 .onboard {
   display: flex;
@@ -878,8 +858,6 @@
   opacity: 0.55;
 }
 
-/* Backdrop (Settings > Appearance) ---------------------------------------------------------------- */
-
 .titlebar,
 .shell {
   position: relative;
@@ -941,7 +919,6 @@
   background: linear-gradient(180deg, rgba(13, 13, 13, 0.25) 0%, rgba(13, 13, 13, 0.7) 100%);
 }
 
-/* With a backdrop the page card turns to frosted glass so the backdrop shows through. */
 .app[data-backdrop] .content {
   background: color-mix(in srgb, var(--sx-bg-canvas) 76%, transparent);
   backdrop-filter: blur(28px) saturate(1.2);
