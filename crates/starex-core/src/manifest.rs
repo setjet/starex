@@ -1,9 +1,3 @@
-//! File manifests: the list of files a game needs, with their sizes and BLAKE3 hashes.
-//!
-//! A manifest comes from one of two places:
-//! - `starex.manifest.json` in the game folder, written by whoever distributes the files, or
-//! - a *baseline* Starex records from a known-good copy of the game and keeps in its data folder.
-
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -26,7 +20,6 @@ pub struct Manifest {
     pub format: u32,
     #[serde(default)]
     pub name: Option<String>,
-    /// The executable to start, relative to the game folder.
     #[serde(default)]
     pub executable: Option<String>,
     #[serde(default)]
@@ -39,13 +32,10 @@ pub struct Manifest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestFile {
-    /// Relative to the game folder, `/` separated.
     pub path: String,
     pub size: u64,
-    /// Lower-case hex BLAKE3 hash. Without it only presence and size are checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blake3: Option<String>,
-    /// Optional files are reported when missing but do not fail verification.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
 }
@@ -74,7 +64,6 @@ impl Manifest {
     }
 }
 
-/// Resolves a manifest path inside `root`, refusing anything that would escape it.
 pub fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
     let rel = Path::new(relative);
     let safe = rel
@@ -83,7 +72,6 @@ pub fn resolve(root: &Path, relative: &str) -> Option<PathBuf> {
     (safe && !relative.is_empty()).then(|| root.join(rel))
 }
 
-/// Progress of a long file operation, reported to the UI.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
@@ -93,7 +81,6 @@ pub struct Progress {
     pub total_bytes: u64,
 }
 
-/// Shared counters that report progress at most every 80 ms, from any thread.
 pub(crate) struct Tracker<'a> {
     total_files: u64,
     total_bytes: u64,
@@ -152,7 +139,6 @@ impl<'a> Tracker<'a> {
     }
 }
 
-/// Hashes a file with BLAKE3. Returns `Ok(None)` if `cancel` was set part-way.
 pub(crate) fn hash_file(path: &Path, cancel: &AtomicBool, tracker: &Tracker) -> std::io::Result<Option<String>> {
     const BIG: usize = 4 * 1024 * 1024;
     let mut file = File::open(path)?;
@@ -177,9 +163,6 @@ pub(crate) fn hash_file(path: &Path, cancel: &AtomicBool, tracker: &Tracker) -> 
     Ok(Some(hasher.finalize().to_hex().to_string()))
 }
 
-/// Records a baseline manifest of every file under `root`.
-///
-/// Returns `Ok(None)` if cancelled.
 pub fn build(
     root: &Path,
     name: &str,
@@ -247,7 +230,6 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// Removes a baseline file if it exists.
 pub fn delete(path: &Path) -> Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -291,7 +273,6 @@ mod tests {
             manifest.files[1].blake3.as_deref(),
             Some(blake3::hash(b"binary").to_hex().as_str())
         );
-        // Large files hashed with update_rayon must match a one-shot hash.
         let big = blake3::hash(&vec![7u8; 3 * 1024 * 1024]).to_hex().to_string();
         assert_eq!(manifest.files[0].blake3.as_deref(), Some(big.as_str()));
     }
