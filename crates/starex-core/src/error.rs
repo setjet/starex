@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-/// Errors returned by `starex-core`. Every variant renders as a sentence a user can act on.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Could not {action} {path}: {source}")]
