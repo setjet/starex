@@ -3,11 +3,6 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 const MIN_THUMB = 32;
 const INSET = 4;
 
-/**
- * A slim scrollbar drawn over a scroll container, so the content (like a game's banner) runs right
- * to the edge instead of stopping at a native scrollbar gutter. It shows while scrolling or when
- * the pointer is over the area, and the thumb can be dragged.
- */
 export function OverlayScrollbar(props: { target: () => HTMLElement | undefined }) {
   const [thumb, setThumb] = createSignal({ top: 0, height: 0 });
   const [scrollable, setScrollable] = createSignal(false);
@@ -44,7 +39,6 @@ export function OverlayScrollbar(props: { target: () => HTMLElement | undefined 
     const range = el.scrollHeight - el.clientHeight;
     const rect = track.getBoundingClientRect();
     const onThumb = e.target !== track;
-    // Clicking the track jumps there; dragging the thumb keeps the grab point under the pointer.
     const grab = onThumb ? e.clientY - rect.top - thumb().top : thumb().height / 2;
     const move = (ev: PointerEvent) => {
       const pos = ev.clientY - rect.top - INSET - grab;
@@ -68,7 +62,6 @@ export function OverlayScrollbar(props: { target: () => HTMLElement | undefined 
     const el = props.target();
     if (!el) return;
     el.addEventListener("scroll", onScroll, { passive: true });
-    // The page changes size as games switch and panels load.
     const resize = new ResizeObserver(measure);
     resize.observe(el);
     const changes = new MutationObserver(() => {
