@@ -1,9 +1,17 @@
 use std::path::{Component, Path};
 
 pub fn check(folder: &Path, data_dir: &Path) -> Result<(), String> {
+    guard(folder, data_dir, 2, "delete")
+}
+
+pub fn check_movable(folder: &Path, data_dir: &Path) -> Result<(), String> {
+    guard(folder, data_dir, 1, "move")
+}
+
+fn guard(folder: &Path, data_dir: &Path, min_depth: usize, verb: &str) -> Result<(), String> {
     let refuse = || {
         Err(format!(
-            "Starex will not delete {} because it is not just a game's folder.",
+            "Starex will not {verb} {} because it is not just a game's folder.",
             folder.display()
         ))
     };
@@ -14,7 +22,7 @@ pub fn check(folder: &Path, data_dir: &Path) -> Result<(), String> {
         .components()
         .filter(|c| matches!(c, Component::Normal(_)))
         .count();
-    if depth < 2 {
+    if depth < min_depth {
         return refuse();
     }
     let same = |a: &Path, b: &Path| a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy());
@@ -111,6 +119,9 @@ mod tests {
         assert!(check(&root, &data).is_err());
         assert!(check(&root.join("Games"), &data).is_err());
         assert!(check(&home.join("Games").join("Some Game"), &data).is_ok());
+        assert!(check_movable(&root.join("Some Game"), &data).is_ok());
+        assert!(check_movable(&root, &data).is_err());
+        assert!(check_movable(&home, &data).is_err());
     }
 
     #[test]
