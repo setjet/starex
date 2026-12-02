@@ -182,6 +182,13 @@ function report(id: string, mode: "quick" | "full"): VerifyReport {
   };
 }
 
+const demoDrives = [
+  { mount: "C:\\", name: "Local Disk (C:)", total: 511_000_000_000, free: 148_000_000_000 },
+  { mount: "D:\\", name: "Games (D:)", total: 1_000_000_000_000, free: 386_000_000_000 },
+];
+
+const demoSizes: Record<string, number> = { nebula: 68_400_000_000 };
+
 export function installDemo() {
   mockWindows("main");
   mockIPC(
@@ -249,14 +256,14 @@ export function installDemo() {
         case "list_save_backups":
           return id === "nebula"
             ? [
-                { id: "2", at: now - 2 * 3600, reason: "afterSession", files: 6, bytes: 2_400_000 },
-                { id: "1", at: now - 3 * day, reason: "beforeLaunch", files: 5, bytes: 2_100_000 },
+                { id: "2", at: now - 2 * 3600, reason: "afterSession", files: 6, bytes: 2_400_000, device: "LIVING-ROOM-PC" },
+                { id: "1", at: now - 3 * day, reason: "beforeLaunch", files: 5, bytes: 2_100_000, device: null },
               ]
             : [];
         case "suggest_save_locations":
           return [{ path: "C:/Users/you/Saved Games/Nebula Drift", files: 6, modified: now - 2 * 3600 }];
         case "backup_saves":
-          return { id: "3", at: Math.floor(Date.now() / 1000), reason: "manual", files: 6, bytes: 2_400_000 };
+          return { id: "3", at: Math.floor(Date.now() / 1000), reason: "manual", files: 6, bytes: 2_400_000, device: null };
         case "restore_saves":
           await sleep(400);
           return null;
@@ -495,6 +502,59 @@ export function installDemo() {
           return `${String(args.folder)}\\${String(args.repo)}`;
         }
         case "github_discard":
+          return null;
+        case "storage_overview": {
+          await sleep(700);
+          const own = games.filter((g) => !g.source);
+          return {
+            drives: demoDrives.filter((d) => own.some((g) => g.installDir.startsWith(d.mount))),
+            games: own.map((g, i) => ({
+              gameId: g.id,
+              bytes: demoSizes[g.id] ?? (i + 2) * 7_300_000_000,
+              drive: demoDrives.find((d) => g.installDir.startsWith(d.mount))?.mount ?? null,
+            })),
+          };
+        }
+        case "move_plan": {
+          await sleep(500);
+          const g = games.find((x) => x.id === id);
+          const parent = String(args.parent).replace(/[\\/]+$/, "");
+          const name = g?.installDir.split(/[\\/]/).pop() ?? "Game";
+          const drive = demoDrives.find((d) => parent.toUpperCase().startsWith(d.mount.toUpperCase())) ?? null;
+          return {
+            target: `${parent}\\${name}`,
+            bytes: demoSizes[id] ?? 21_900_000_000,
+            sameDrive: !!g && !!drive && g.installDir.toUpperCase().startsWith(drive.mount.toUpperCase()),
+            drive,
+          };
+        }
+        case "move_game": {
+          const total = demoSizes[id] ?? 21_900_000_000;
+          for (let i = 1; i <= 24; i++) {
+            await sleep(160);
+            void emit("starex://task-progress", {
+              gameId: id,
+              task: "move",
+              progress: { doneFiles: 0, totalFiles: 0, doneBytes: (total * i) / 24, totalBytes: total },
+            });
+          }
+          void emit("starex://task-progress", { gameId: id, task: "cleanup", progress: { doneFiles: 0, totalFiles: 0, doneBytes: 0, totalBytes: 0 } });
+          await sleep(900);
+          const g = games.find((x) => x.id === id);
+          if (g) {
+            const parent = String(args.parent).replace(/[\\/]+$/, "");
+            const name = g.installDir.split(/[\\/]/).pop() ?? "Game";
+            const old = g.installDir;
+            g.installDir = `${parent}\\${name}`;
+            g.executable = g.executable.replace(old, g.installDir);
+          }
+          void emit("starex://task-progress", { gameId: id, task: "move", progress: { doneFiles: 0, totalFiles: 0, doneBytes: 0, totalBytes: 0 }, done: true });
+          return { game: g, leftover: false };
+        }
+        case "sync_saves":
+          await sleep(900);
+          return settings.cloudBackupDir ? { at: Math.floor(Date.now() / 1000), pushed: 1, pulled: 0, error: null } : null;
+        case "save_sync_status":
           return null;
         case "launch_link":
           return `starex://play/${id}`;
