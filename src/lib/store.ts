@@ -4,7 +4,7 @@ import { api, errorText, events, fileUrl } from "./api";
 import { backendText } from "./backendText";
 import { duration, playtime } from "./format";
 import { toast } from "./toast";
-import type { FoundGame, Game, ModSuspect, Runtime, ScanReport, Settings, Store, TaskProgress, VerifyMode, VerifyReport } from "./types";
+import type { FoundGame, Game, ModSuspect, MoveProgress, Runtime, ScanReport, Settings, Store, StorageOverview, SyncStatus, TaskProgress, VerifyMode, VerifyReport } from "./types";
 import { checkForUpdates, loadVersion } from "./updater";
 import { setLanguage, t, tn } from "./i18n";
 
@@ -198,6 +198,7 @@ export type Dialog =
   | { type: "welcome" }
   | { type: "import"; store: Store }
   | { type: "modCrash"; id: string; suspects: ModSuspect[] }
+  | { type: "move"; id: string; fromSettings?: boolean }
   | { type: "palette" };
 
 export const [bigPicture, setBigPicture] = createSignal(false);
@@ -209,7 +210,7 @@ export const [savesVersion, setSavesVersion] = createSignal(0);
 const [scanReports, setScanReports] = createStore<Record<string, ScanReport | undefined>>({});
 export { scanReports };
 
-export type SettingsSection = "general" | "appearance" | "games" | "integrations" | "updates" | "about" | "testing";
+export type SettingsSection = "general" | "appearance" | "games" | "storage" | "integrations" | "updates" | "about" | "testing";
 
 export const [dialog, setDialog] = createSignal<Dialog | null>(null);
 
@@ -281,7 +282,11 @@ export async function init() {
 
   await Promise.all([
     events.gameUpdated(upsert),
-    events.taskProgress((p) => setStore("tasks", p.gameId, p.done ? undefined : p)),
+    events.taskProgress((p) => {
+      const task: string = p.task;
+      if (task === "move" || task === "cleanup") setMoveProgress(p.done ? null : (p as unknown as MoveProgress));
+      else setStore("tasks", p.gameId, p.done ? undefined : p);
+    }),
     events.scanFinished(onScanFinished),
     events.playRequest(playFromShortcut),
     events.modsCrash((c) => {
@@ -363,13 +368,15 @@ export async function launch(id: string, skip: { threats?: boolean; runtimes?: b
   if (store.launching[id] || store.running[id]) return;
   const game = store.games.find((g) => g.id === id);
   if (!skip.threats && game?.lastScan?.status === "threats") {
-    setDialog({ type: "threats", id });
+    if (movingGame()) toast(t("move.popupWait"), { tone: "warning" });
+    else setDialog({ type: "threats", id });
     return;
   }
   if (!skip.runtimes && store.hostOs === "windows") {
     const missing = await missingRuntimes(id);
     if (missing.length > 0) {
-      setDialog({ type: "runtimes", id, runtimes: missing });
+      if (movingGame()) toast(t("move.popupWait"), { tone: "warning" });
+      else setDialog({ type: "runtimes", id, runtimes: missing });
       return;
     }
   }
@@ -504,6 +511,58 @@ export async function backupSaves(id: string) {
     else toast(t("store.nothingToBackUp"), { detail: t("store.saveFolderEmpty") });
   } catch (e) {
     toast(t("store.backupFailed"), { tone: "danger", detail: errorText(e) });
+  }
+}
+
+export const [saveSync, setSaveSync] = createSignal<SyncStatus | null>(null);
+export const [syncing, setSyncing] = createSignal(false);
+
+export async function syncSaves(manual = false) {
+  if (!store.settings.cloudBackupDir || syncing()) return;
+  setSyncing(true);
+  try {
+    const status = await api.syncSaves();
+    setSaveSync(status);
+    if (!status) return;
+    if (status.pulled > 0) setSavesVersion((v) => v + 1);
+    if (status.error) {
+      if (manual) toast(t("sync.failed"), { tone: "warning", detail: backendText(status.error) });
+    } else if (status.pulled > 0) {
+      toast(t("sync.arrived"), { tone: "success", detail: t("sync.arrivedDetail") });
+    }
+  } catch (e) {
+    if (manual) toast(t("sync.failed"), { tone: "warning", detail: errorText(e) });
+  } finally {
+    setSyncing(false);
+  }
+}
+
+export const [storageOverview, setStorageOverview] = createSignal<StorageOverview | null>(null);
+export const [moveProgress, setMoveProgress] = createSignal<MoveProgress | null>(null);
+
+export async function refreshStorage() {
+  try {
+    setStorageOverview(await api.storageOverview());
+  } catch (e) {
+    console.warn("storage not measured", e);
+  }
+}
+
+const [movingGame, setMovingGame] = createSignal<string | null>(null);
+
+export async function moveGame(id: string, parent: string) {
+  setMovingGame(id);
+  try {
+    const done = await api.moveGame(id, parent);
+    upsert(done.game);
+    toast(t("move.done", { name: done.game.name }), {
+      tone: done.leftover ? "warning" : "success",
+      detail: done.leftover ? t("move.leftover") : done.game.installDir,
+    });
+    void refreshStorage();
+    return done;
+  } finally {
+    setMovingGame(null);
   }
 }
 
