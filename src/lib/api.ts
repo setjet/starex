@@ -29,6 +29,10 @@ import type {
   ModSuspect,
   ModTest,
   VersionBlock,
+  StorageOverview,
+  MovePlan,
+  MoveDone,
+  SyncStatus,
 } from "./types";
 import { backendText } from "./backendText";
 import { t } from "./i18n";
@@ -69,6 +73,11 @@ export const api = {
   setBackdropImage: (source: string) => invoke<Settings>("set_backdrop_image", { source }),
   setOffline: (id: string, offline: boolean) => invoke<Game>("set_offline", { id, offline }),
   openDataDir: () => invoke<void>("open_data_dir"),
+  storageOverview: () => invoke<StorageOverview>("storage_overview"),
+  movePlan: (id: string, parent: string) => invoke<MovePlan>("move_plan", { id, parent }),
+  moveGame: (id: string, parent: string) => invoke<MoveDone>("move_game", { id, parent }),
+  syncSaves: () => invoke<SyncStatus | null>("sync_saves"),
+  saveSyncStatus: () => invoke<SyncStatus | null>("save_sync_status"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
   fetchChangelog: () => invoke<Release[]>("fetch_changelog"),
   scanStores: (store?: Store) => invoke<FoundGame[]>("scan_stores", { store: store ?? null }),
