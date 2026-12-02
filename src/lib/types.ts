@@ -158,6 +158,44 @@ export interface SaveBackup {
   reason: BackupReason;
   files: number;
   bytes: number;
+  device: string | null;
+}
+
+export interface SyncStatus {
+  at: number;
+  pushed: number;
+  pulled: number;
+  error: string | null;
+}
+
+export interface Drive {
+  mount: string;
+  name: string;
+  total: number;
+  free: number;
+}
+
+export interface GameSize {
+  gameId: string;
+  bytes: number;
+  drive: string | null;
+}
+
+export interface StorageOverview {
+  drives: Drive[];
+  games: GameSize[];
+}
+
+export interface MovePlan {
+  target: string;
+  bytes: number;
+  sameDrive: boolean;
+  drive: Drive | null;
+}
+
+export interface MoveDone {
+  game: Game;
+  leftover: boolean;
 }
 
 export interface SaveLocation {
@@ -398,6 +436,13 @@ export interface Progress {
 export interface TaskProgress {
   gameId: string;
   task: "verify" | "baseline" | "scan";
+  progress: Progress;
+  done?: boolean;
+}
+
+export interface MoveProgress {
+  gameId: string;
+  task: "move" | "cleanup";
   progress: Progress;
   done?: boolean;
 }
