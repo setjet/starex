@@ -150,6 +150,7 @@ export function SavesDialog(props: { game: Game }) {
                   <span class="backup-when">{new Date(b.at * 1000).toLocaleString(locale())}</span>
                   <span class="backup-detail">
                     {reasonLabel(b.reason)} · {tn("count.file", b.files)} · {bytes(b.bytes)}
+                    <Show when={b.device}>{(device) => <> · {t("saves.fromDevice", { device: device() })}</>}</Show>
                   </span>
                 </div>
                 <Show
