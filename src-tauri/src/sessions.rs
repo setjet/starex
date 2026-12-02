@@ -63,6 +63,9 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
     if state.sessions().contains_key(id) {
         return Err("This game is already running.".into());
     }
+    if crate::commands::is_moving(&state, id) {
+        return Err("Wait for the game to finish moving, then play.".into());
+    }
     let stored = state.library().get(id).map_err(|e| e.to_string())?.clone();
     let game = stored.with_profile(stored.active_profile.as_deref());
     let settings = state.settings().clone();
@@ -101,7 +104,7 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
         let backups = state.paths.save_backups(id);
         if saves::list(&backups).is_empty() {
             match saves::backup(dir, &backups, BackupReason::BeforeLaunch) {
-                Ok(_) => crate::savedb::mirror_to_cloud(app, &game),
+                Ok(_) => crate::savedb::sync_game(app, &game),
                 Err(e) => log::warn!("could not back up saves before launch: {e}"),
             }
         }
@@ -424,7 +427,7 @@ fn follow(app: AppHandle, game: Game, mut child: Started, started_at: u64, stop:
         match saves::backup(dir, &state.paths.save_backups(&game.id), BackupReason::AfterSession) {
             Ok(Some(b)) => {
                 log::info!("backed up {} save files", b.files);
-                crate::savedb::mirror_to_cloud(&app, &latest);
+                crate::savedb::sync_game(&app, &latest);
             }
             Ok(None) => {}
             Err(e) => log::warn!("could not back up saves: {e}"),
