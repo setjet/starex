@@ -96,6 +96,7 @@ pub struct AppState {
     pub launch_request: Mutex<Option<String>>,
     pub block: Mutex<Option<crate::policy::Block>>,
     pub vac: Mutex<HashMap<u32, bool>>,
+    pub save_sync: Mutex<Option<crate::savedb::SyncStatus>>,
 }
 
 impl AppState {
@@ -143,6 +144,7 @@ impl AppState {
             launch_request: Mutex::new(None),
             block: Mutex::new(None),
             vac: Mutex::new(HashMap::new()),
+            save_sync: Mutex::new(None),
         })
     }
 
@@ -176,5 +178,9 @@ impl AppState {
 
     pub fn vac(&self) -> MutexGuard<'_, HashMap<u32, bool>> {
         self.vac.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn save_sync(&self) -> MutexGuard<'_, Option<crate::savedb::SyncStatus>> {
+        self.save_sync.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
