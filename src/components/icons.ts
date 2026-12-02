@@ -19,6 +19,7 @@ export { default as FlaskConical } from "lucide-solid/icons/flask-conical";
 export { default as Fingerprint } from "lucide-solid/icons/fingerprint-pattern";
 export { default as FolderInput } from "lucide-solid/icons/folder-input";
 export { default as FolderOpen } from "lucide-solid/icons/folder-open";
+export { default as FolderOutput } from "lucide-solid/icons/folder-output";
 export { default as Gamepad2 } from "lucide-solid/icons/gamepad-2";
 export { default as Globe } from "lucide-solid/icons/globe";
 export { default as HardDrive } from "lucide-solid/icons/hard-drive";
