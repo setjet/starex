@@ -8,6 +8,7 @@ use starex_core::inspect::{self, FolderInspection};
 use starex_core::manifest::{self, Manifest, Progress};
 use starex_core::model::{Artwork, ArtworkKind, Game, GamePatch, NewGame, Store, StoreRef};
 use starex_core::mods::{self, GameLayout, ModEntry};
+use starex_core::relocate;
 use starex_core::runtimes::{self, Runtime};
 use starex_core::saves::{self, BackupReason, SaveBackup, SaveLocation};
 use starex_core::settings::Settings;
@@ -25,6 +26,7 @@ use crate::sessions::{self, GAME_EVENT};
 use crate::shortcuts::{self, Place};
 use crate::state::{self, AppState};
 use crate::steam;
+use crate::storage;
 use crate::system;
 use crate::trash;
 
@@ -894,9 +896,30 @@ pub async fn suggest_save_locations(app: AppHandle, id: String) -> CmdResult<Vec
 #[tauri::command]
 pub async fn list_save_backups(app: AppHandle, id: String) -> CmdResult<Vec<SaveBackup>> {
     let dir = app.state::<AppState>().paths.save_backups(&id);
-    tauri::async_runtime::spawn_blocking(move || saves::list(&dir))
+    tauri::async_runtime::spawn_blocking(move || {
+        let here = saves::device_name();
+        let mut list = saves::list(&dir);
+        for backup in &mut list {
+            if backup.device == here {
+                backup.device = None;
+            }
+        }
+        list
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn sync_saves(app: AppHandle) -> CmdResult<Option<savedb::SyncStatus>> {
+    tauri::async_runtime::spawn_blocking(move || savedb::sync_all(&app))
         .await
         .map_err(err)
+}
+
+#[tauri::command]
+pub fn save_sync_status(state: State<'_, AppState>) -> Option<savedb::SyncStatus> {
+    state.save_sync().clone()
 }
 
 fn save_folder(game: &Game) -> CmdResult<PathBuf> {
@@ -916,7 +939,7 @@ pub async fn backup_saves(app: AppHandle, id: String) -> CmdResult<Option<SaveBa
         .await
         .map_err(err)?
         .map_err(err)?;
-    savedb::mirror_to_cloud(&app, &game);
+    savedb::sync_game(&app, &game);
     Ok(backup)
 }
 
@@ -1014,10 +1037,234 @@ pub fn open_data_dir(app: AppHandle) -> CmdResult<()> {
         .map_err(err)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GameSize {
+    game_id: String,
+    bytes: u64,
+    drive: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageOverview {
+    drives: Vec<storage::Drive>,
+    games: Vec<GameSize>,
+}
+
+#[tauri::command]
+pub async fn storage_overview(app: AppHandle) -> CmdResult<StorageOverview> {
+    let games: Vec<Game> = app
+        .state::<AppState>()
+        .library()
+        .games()
+        .iter()
+        .filter(|g| g.source.is_none())
+        .cloned()
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        let present: Vec<&Game> = games.iter().filter(|g| g.install_dir.is_dir()).collect();
+        let dirs: Vec<PathBuf> = present.iter().map(|g| g.install_dir.clone()).collect();
+        let sizes = relocate::folder_sizes(&dirs);
+        let all = storage::DriveList::load();
+        let mut drives: Vec<storage::Drive> = Vec::new();
+        let games = present
+            .iter()
+            .zip(sizes)
+            .map(|(game, bytes)| {
+                let drive = all.find(&game.install_dir).cloned();
+                if let Some(d) = &drive
+                    && !drives.iter().any(|known| known.mount == d.mount)
+                {
+                    drives.push(d.clone());
+                }
+                GameSize {
+                    game_id: game.id.clone(),
+                    bytes,
+                    drive: drive.map(|d| d.mount),
+                }
+            })
+            .collect();
+        drives.sort_by(|a, b| a.mount.cmp(&b.mount));
+        StorageOverview { drives, games }
+    })
+    .await
+    .map_err(err)
+}
+
+fn moving_key(id: &str) -> String {
+    format!("move:{id}")
+}
+
+pub fn is_moving(state: &AppState, id: &str) -> bool {
+    state.tasks().contains_key(&moving_key(id))
+}
+
+fn movable_game(state: &AppState, id: &str) -> CmdResult<Game> {
+    let game = state.library().get(id).map_err(err)?.clone();
+    if game.source.is_some() {
+        return Err("Your store app moves this game. Use Steam or Epic to move it.".into());
+    }
+    if state.sessions().contains_key(id) {
+        return Err("Close the game before moving it.".into());
+    }
+    if game.offline {
+        return Err("Allow online access for this game before moving it. You can block it again after.".into());
+    }
+    let shared = state.library().games().iter().any(|other| {
+        other.id != game.id
+            && (relocate::is_inside(&other.install_dir, &game.install_dir)
+                || relocate::is_inside(&game.install_dir, &other.install_dir))
+    });
+    if shared {
+        return Err("Another game in your library uses this folder, so it cannot be moved on its own.".into());
+    }
+    trash::check_movable(&game.install_dir, &state.paths.root)?;
+    Ok(game)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovePlan {
+    target: PathBuf,
+    bytes: u64,
+    same_drive: bool,
+    drive: Option<storage::Drive>,
+}
+
+fn plan_move(game: &Game, parent: &std::path::Path) -> CmdResult<MovePlan> {
+    let target = relocate::target(&game.install_dir, parent).map_err(err)?;
+    relocate::check(&game.install_dir, &target).map_err(err)?;
+    let drives = storage::DriveList::load();
+    let from = drives.find(&game.install_dir).map(|d| d.mount.clone());
+    let drive = drives.find(parent).cloned();
+    let same_drive = from.is_some() && from == drive.as_ref().map(|d| d.mount.clone());
+    Ok(MovePlan {
+        target,
+        bytes: relocate::folder_size(&game.install_dir),
+        same_drive,
+        drive,
+    })
+}
+
+#[tauri::command]
+pub async fn move_plan(app: AppHandle, id: String, parent: PathBuf) -> CmdResult<MovePlan> {
+    let game = movable_game(&app.state::<AppState>(), &id)?;
+    tauri::async_runtime::spawn_blocking(move || plan_move(&game, &parent))
+        .await
+        .map_err(err)?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveDone {
+    game: Game,
+    leftover: bool,
+}
+
+#[tauri::command]
+pub async fn move_game(app: AppHandle, id: String, parent: PathBuf) -> CmdResult<MoveDone> {
+    let state = app.state::<AppState>();
+    let game = movable_game(&state, &id)?;
+    if state.tasks().contains_key(&format!("mods:{id}")) {
+        return Err("Starex is still changing this game's mods.".into());
+    }
+    let cancel = begin_task(&state, &id)?;
+    state.tasks().insert(moving_key(&id), cancel.clone());
+
+    let (emitter, gid) = (app.clone(), id.clone());
+    let from = game.install_dir.clone();
+    let moved = tauri::async_runtime::spawn_blocking(move || {
+        let plan = plan_move(&game, &parent)?;
+        if !plan.same_drive
+            && let Some(drive) = &plan.drive
+            && drive.free < plan.bytes.saturating_add(plan.bytes / 50)
+        {
+            return Err("There is not enough free space on that drive.".to_owned());
+        }
+        let progress = |done: u64, total: u64| {
+            let _ = emitter.emit(
+                TASK_EVENT,
+                TaskProgress {
+                    game_id: &gid,
+                    task: "move",
+                    progress: Progress {
+                        done_files: 0,
+                        total_files: 0,
+                        done_bytes: done,
+                        total_bytes: total,
+                    },
+                    done: false,
+                },
+            );
+        };
+        let copied = relocate::move_folder(&game.install_dir, &plan.target, &cancel, &progress).map_err(err)?;
+        Ok((plan.target, copied))
+    })
+    .await
+    .map_err(err)
+    .and_then(|r| r);
+
+    let result = match moved {
+        Ok((to, copied)) => match state.library().update(&id, |g| relocate::rebase(g, &from, &to)) {
+            Ok(updated) => Ok((updated, to, copied)),
+            Err(e) => {
+                if copied {
+                    let _ = std::fs::remove_dir_all(&to);
+                } else if let Err(back) = std::fs::rename(&to, &from) {
+                    log::warn!("could not put {} back after a failed move: {back}", from.display());
+                }
+                Err(err(e))
+            }
+        },
+        Err(e) => Err(e),
+    };
+
+    let done = match result {
+        Ok((updated, to, copied)) => {
+            log::info!("moved {} to {}", updated.name, to.display());
+            let leftover = if copied {
+                let _ = app.emit(
+                    TASK_EVENT,
+                    TaskProgress {
+                        game_id: &id,
+                        task: "cleanup",
+                        progress: Progress {
+                            done_files: 0,
+                            total_files: 0,
+                            done_bytes: 0,
+                            total_bytes: 0,
+                        },
+                        done: false,
+                    },
+                );
+                let old = from.clone();
+                !tauri::async_runtime::spawn_blocking(move || relocate::remove_old(&old))
+                    .await
+                    .unwrap_or(false)
+            } else {
+                false
+            };
+            let _ = app.emit(GAME_EVENT, &updated);
+            Ok(MoveDone {
+                game: updated,
+                leftover,
+            })
+        }
+        Err(e) => Err(e),
+    };
+    state.tasks().remove(&moving_key(&id));
+    end_task(&app, &id, "move");
+    done
+}
+
 fn modding_game(state: &AppState, id: &str) -> CmdResult<Game> {
     let game = state.library().get(id).map_err(err)?.clone();
     if state.sessions().contains_key(id) {
         return Err("Close the game before changing its mods.".into());
+    }
+    if is_moving(state, id) {
+        return Err("Wait for the game to finish moving, then change its mods.".into());
     }
     Ok(game)
 }
