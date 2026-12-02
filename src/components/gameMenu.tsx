@@ -3,6 +3,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  FolderOutput,
   Globe,
   Image,
   Link,
@@ -51,6 +52,12 @@ export function gameMenuItems(g: Game): MenuItem[] {
             icon: <ShieldCheck />,
             disabled: !!store.tasks[g.id],
             onSelect: () => void verify(g.id, "quick"),
+          },
+          {
+            label: t("menu.move"),
+            icon: <FolderOutput />,
+            disabled: !!store.tasks[g.id] || !!store.running[g.id],
+            onSelect: () => setDialog({ type: "move", id: g.id }),
           },
         ]
       : []),
