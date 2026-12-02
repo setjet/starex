@@ -25,6 +25,7 @@ desktop.ini
 
 .claude/
 CLAUDE.local.md
+/Ideas.md
 
 # Internal docs
 docs/*.md
