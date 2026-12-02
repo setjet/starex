@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::Serialize;
 use starex_core::model::Game;
 use starex_core::savedb::{self, Places, SaveDb};
 use starex_core::saves;
@@ -101,18 +102,99 @@ pub fn save_dirs(db: &SaveDb, game: &Game) -> Vec<PathBuf> {
     found
 }
 
-pub fn mirror_to_cloud(app: &AppHandle, game: &Game) {
-    let state = app.state::<AppState>();
-    let cloud = state.settings().cloud_backup_dir.trim().to_owned();
-    if cloud.is_empty() {
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub at: u64,
+    pub pushed: usize,
+    pub pulled: usize,
+    pub error: Option<String>,
+}
+
+fn cloud_folder(app: &AppHandle) -> Option<PathBuf> {
+    let cloud = app.state::<AppState>().settings().cloud_backup_dir.trim().to_owned();
+    (!cloud.is_empty()).then(|| PathBuf::from(cloud))
+}
+
+fn game_folder(cloud: &Path, game: &Game) -> PathBuf {
+    cloud.join("Starex saves").join(saves::folder_name(&game.name))
+}
+
+fn shares_name(games: &[Game], game: &Game) -> bool {
+    let key = saves::folder_name(&game.name).to_lowercase();
+    games.iter().any(|other| {
+        other.id != game.id && other.source.is_none() && saves::folder_name(&other.name).to_lowercase() == key
+    })
+}
+
+pub fn sync_game(app: &AppHandle, game: &Game) {
+    let Some(cloud) = cloud_folder(app) else { return };
+    if !cloud.is_dir() {
+        log::warn!("the save sync folder is missing: {}", cloud.display());
         return;
     }
-    let dest = Path::new(&cloud)
-        .join("Starex saves")
-        .join(saves::folder_name(&game.name));
-    match saves::mirror(&state.paths.save_backups(&game.id), &dest) {
-        Ok(0) => {}
-        Ok(n) => log::info!("copied {n} save backups to the cloud folder"),
-        Err(e) => log::warn!("could not copy save backups to the cloud folder: {e}"),
+    let state = app.state::<AppState>();
+    if shares_name(state.library().games(), game) {
+        log::warn!(
+            "{} shares its name with another game, so its saves were not synced",
+            game.name
+        );
+        return;
     }
+    match saves::sync(&state.paths.save_backups(&game.id), &game_folder(&cloud, game)) {
+        Ok(counts) if counts.pushed + counts.pulled > 0 => log::info!(
+            "synced saves of {}: {} sent, {} received",
+            game.name,
+            counts.pushed,
+            counts.pulled
+        ),
+        Ok(_) => {}
+        Err(e) => log::warn!("could not sync the saves of {}: {e}", game.name),
+    }
+}
+
+pub fn sync_all(app: &AppHandle) -> Option<SyncStatus> {
+    let cloud = cloud_folder(app)?;
+    let state = app.state::<AppState>();
+    let mut status = SyncStatus {
+        at: starex_core::now_secs(),
+        ..Default::default()
+    };
+    if !cloud.is_dir() {
+        status.error = Some("The sync folder was not found. Check that the drive is connected.".into());
+    } else {
+        let games: Vec<Game> = state
+            .library()
+            .games()
+            .iter()
+            .filter(|g| g.source.is_none())
+            .cloned()
+            .collect();
+        for game in &games {
+            if shares_name(&games, game) {
+                log::warn!(
+                    "{} shares its name with another game, so its saves were not synced",
+                    game.name
+                );
+                status.error = Some(format!(
+                    "Two games are called {}, so their saves were not synced. Rename one of them.",
+                    game.name
+                ));
+                continue;
+            }
+            match saves::sync(&state.paths.save_backups(&game.id), &game_folder(&cloud, game)) {
+                Ok(counts) => {
+                    status.pushed += counts.pushed;
+                    status.pulled += counts.pulled;
+                }
+                Err(e) => {
+                    log::warn!("could not sync the saves of {}: {e}", game.name);
+                    status.error = Some(e.to_string());
+                }
+            }
+        }
+        log::info!("save sync: {} sent, {} received", status.pushed, status.pulled);
+    }
+    *state.save_sync() = Some(status.clone());
+    Some(status)
 }
