@@ -10,6 +10,7 @@ pub mod manifest;
 pub mod model;
 pub mod mods;
 pub mod pe;
+pub mod relocate;
 pub mod runtimes;
 pub mod savedb;
 pub mod saves;
