@@ -32,6 +32,26 @@ pub struct SaveBackup {
     pub files: u64,
     pub bytes: u64,
     pub fingerprint: String,
+    #[serde(default)]
+    pub device: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCounts {
+    pub pushed: usize,
+    pub pulled: usize,
+}
+
+pub fn device_name() -> Option<String> {
+    let from_env = ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|v| !v.trim().is_empty());
+    from_env
+        .or_else(|| fs::read_to_string("/etc/hostname").ok())
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -222,6 +242,7 @@ pub fn backup(save_dir: &Path, backups: &Path, reason: BackupReason) -> Result<O
         files,
         bytes,
         fingerprint,
+        device: device_name(),
     };
     write_json_atomic(&target.join(META), &record)?;
     prune(backups, KEEP_BACKUPS);
@@ -256,18 +277,38 @@ pub fn restore(backups: &Path, backup_id: &str, save_dir: &Path) -> Result<Optio
     Ok(safety)
 }
 
-pub fn mirror(backups: &Path, dest: &Path) -> Result<usize> {
-    let mut copied = 0;
-    for backup in list(backups) {
-        let target = dest.join(&backup.id);
-        if target.join(META).is_file() {
-            continue;
+pub fn sync(local: &Path, cloud: &Path) -> Result<SyncCounts> {
+    let here = list(local);
+    let there = list(cloud);
+    let mut all: Vec<&SaveBackup> = here.iter().chain(there.iter()).collect();
+    all.sort_by(|a, b| b.at.cmp(&a.at).then(b.id.cmp(&a.id)));
+    all.dedup_by(|a, b| a.id == b.id);
+
+    let mut counts = SyncCounts::default();
+    for backup in all.into_iter().take(KEEP_BACKUPS) {
+        let in_local = here.iter().any(|b| b.id == backup.id);
+        let in_cloud = there.iter().any(|b| b.id == backup.id);
+        if !in_cloud {
+            copy_backup(&local.join(&backup.id), &cloud.join(&backup.id))?;
+            counts.pushed += 1;
         }
-        copy_tree(&backups.join(&backup.id), &target)?;
-        copied += 1;
+        if !in_local {
+            copy_backup(&cloud.join(&backup.id), &local.join(&backup.id))?;
+            counts.pulled += 1;
+        }
     }
-    prune(dest, KEEP_BACKUPS);
-    Ok(copied)
+    prune(local, KEEP_BACKUPS);
+    prune(cloud, KEEP_BACKUPS);
+    Ok(counts)
+}
+
+fn copy_backup(from: &Path, to: &Path) -> Result<()> {
+    if to.exists() {
+        fs::remove_dir_all(to).map_err(|e| Error::io("replace", to, e))?;
+    }
+    copy_tree(&from.join(FILES), &to.join(FILES))?;
+    fs::copy(from.join(META), to.join(META)).map_err(|e| Error::io("copy", &from.join(META), e))?;
+    Ok(())
 }
 
 pub fn folder_name(game_name: &str) -> String {
@@ -376,20 +417,44 @@ mod tests {
     }
 
     #[test]
-    fn mirrors_backups_to_a_cloud_folder() {
+    fn syncs_backups_both_ways_with_a_cloud_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let (saves, backups, cloud) = (
+        let (saves, here, there, cloud) = (
             dir.path().join("s"),
             dir.path().join("b"),
+            dir.path().join("other"),
             dir.path().join("cloud/Game"),
         );
         fs::create_dir_all(&saves).unwrap();
         fs::write(saves.join("slot.sav"), b"1").unwrap();
-        backup(&saves, &backups, BackupReason::Manual).unwrap();
-        assert_eq!(mirror(&backups, &cloud).unwrap(), 1);
-        assert_eq!(mirror(&backups, &cloud).unwrap(), 0, "already mirrored");
-        assert_eq!(list(&cloud).len(), 1);
+        let mine = backup(&saves, &here, BackupReason::Manual).unwrap().unwrap();
+        assert_eq!(mine.device, device_name());
+        assert_eq!(sync(&here, &cloud).unwrap(), SyncCounts { pushed: 1, pulled: 0 });
+        assert_eq!(sync(&here, &cloud).unwrap(), SyncCounts::default(), "already synced");
+
+        assert_eq!(sync(&there, &cloud).unwrap(), SyncCounts { pushed: 0, pulled: 1 });
+        assert!(there.join(&mine.id).join("files/slot.sav").is_file());
+        fs::write(saves.join("slot.sav"), b"22").unwrap();
+        let theirs = backup(&saves, &there, BackupReason::AfterSession).unwrap().unwrap();
+        assert_eq!(sync(&there, &cloud).unwrap(), SyncCounts { pushed: 1, pulled: 0 });
+        assert_eq!(sync(&here, &cloud).unwrap(), SyncCounts { pushed: 0, pulled: 1 });
+        assert_eq!(list(&here).first().map(|b| b.id.clone()), Some(theirs.id));
         assert_eq!(folder_name("GTA: Vice/City?"), "GTA Vice City");
+    }
+
+    #[test]
+    fn sync_keeps_only_the_newest_backups_everywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (saves, here, cloud) = (dir.path().join("s"), dir.path().join("b"), dir.path().join("c"));
+        fs::create_dir_all(&saves).unwrap();
+        for i in 0..KEEP_BACKUPS + 3 {
+            fs::write(saves.join("f"), vec![0u8; i + 1]).unwrap();
+            backup(&saves, &cloud, BackupReason::Manual).unwrap();
+        }
+        let first = sync(&here, &cloud).unwrap();
+        assert_eq!(first.pulled, KEEP_BACKUPS);
+        assert_eq!(sync(&here, &cloud).unwrap(), SyncCounts::default());
+        assert_eq!(list(&here).len(), KEEP_BACKUPS);
     }
 
     #[test]
