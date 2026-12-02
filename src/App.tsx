@@ -12,6 +12,7 @@ import { ChangelogDialog } from "./components/ChangelogDialog";
 import { GameView } from "./components/GameView";
 import { LibraryView } from "./components/LibraryView";
 import { ModCrashDialog } from "./components/ModsPanel";
+import { MoveDialog } from "./components/MoveDialog";
 import { PropertiesDialog } from "./components/PropertiesDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { Sidebar } from "./components/Sidebar";
@@ -42,6 +43,7 @@ import {
   startHidden,
   startupTasks,
   store,
+  syncSaves,
 } from "./lib/store";
 import { dismiss, toast, toasts } from "./lib/toast";
 import { t } from "./lib/i18n";
@@ -107,6 +109,7 @@ export function App() {
               : names.join(", "),
       });
     });
+    void splashFinished.then(() => syncSaves());
     if (startHidden()) setSplashPlay(true);
     else {
       if (!animate) await workOrTimeout(QUIET_LOAD_MS);
@@ -254,6 +257,13 @@ export function App() {
               {(r) => (
                 <Show when={store.games.find((g) => g.id === r().id)} keyed>
                   {(game) => <ModCrashDialog game={game} suspects={r().suspects} />}
+                </Show>
+              )}
+            </Match>
+            <Match when={d.type === "move" && d}>
+              {(r) => (
+                <Show when={store.games.find((g) => g.id === r().id)} keyed>
+                  {(game) => <MoveDialog game={game} fromSettings={r().fromSettings} />}
                 </Show>
               )}
             </Match>
