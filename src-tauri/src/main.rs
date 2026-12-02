@@ -12,6 +12,7 @@ mod sessions;
 mod shortcuts;
 mod state;
 mod steam;
+mod storage;
 mod system;
 mod trash;
 
@@ -143,6 +144,11 @@ fn main() {
             commands::save_settings,
             commands::reveal,
             commands::open_data_dir,
+            commands::storage_overview,
+            commands::move_plan,
+            commands::move_game,
+            commands::sync_saves,
+            commands::save_sync_status,
             commands::open_link,
             commands::scan_game,
             commands::scan_folder,
