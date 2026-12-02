@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/setjet/starex/compare/v0.4.5...v0.5.0) (2026-12-02)
+
+
+### Features
+
+* move a game to another folder or drive ([d031971](https://github.com/setjet/starex/commit/d0319712a0afe98a4b7a9cdfe5ae1fcf271ca0f9))
+* new "Saves & storage" settings with drive usage for each game ([dede4cf](https://github.com/setjet/starex/commit/dede4cfa35d10e6a6bc0832909a430f7404d0baa))
+* sync save backups both ways through a cloud folder ([e9c0a33](https://github.com/setjet/starex/commit/e9c0a33bd2f5f04a59d499419459c500cff4b35a))
+
 ## [0.4.5](https://github.com/setjet/starex/compare/v0.3.0...v0.4.5) (2026-11-30)
 
 
