@@ -1,19 +1,34 @@
-import { ArrowUpRight, Blocks, Bug, ChevronDown, Eye, EyeOff, FlaskConical, FolderOpen, Gamepad2, Heart, Info, Lock, Palette, RefreshCw, ScrollText, Settings2, X } from "./icons";
-import { createResource, createSignal, For, type JSX, Match, Show, Switch as SolidSwitch } from "solid-js";
+import { ArrowUpRight, Blocks, Bug, ChevronDown, Eye, EyeOff, FlaskConical, FolderOpen, Gamepad2, HardDrive, Heart, Info, Lock, Palette, RefreshCw, ScrollText, Settings2, X } from "./icons";
+import { createMemo, createResource, createSignal, For, type JSX, Match, onMount, Show, Switch as SolidSwitch } from "solid-js";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, fileUrl } from "../lib/api";
-import { timeAgo } from "../lib/format";
-import { type SettingsSection, saveSettings, setBackdropImage, setDialog, store } from "../lib/store";
+import { backendText } from "../lib/backendText";
+import { bytes, timeAgo } from "../lib/format";
+import {
+  refreshStorage,
+  type SettingsSection,
+  saveSettings,
+  saveSync,
+  setBackdropImage,
+  setDialog,
+  setSaveSync,
+  storageOverview,
+  store,
+  syncing,
+  syncSaves,
+} from "../lib/store";
 import { ACCENT_ORDER, accentColor } from "../lib/theme";
-import type { Accent } from "../lib/types";
+import type { Accent, Drive } from "../lib/types";
 import { setSplashReplay, setTestRequired } from "../lib/testing";
 import { toast } from "../lib/toast";
 import { checkForUpdates, clearSimulatedUpdate, downloadUpdate, simulateUpdate, updater } from "../lib/updater";
 import { versionLabel } from "../lib/version";
+import { GameIcon } from "./GameArt";
 import { StarMark } from "./StarMark";
 import { Button, IconButton } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Menu } from "./ui/Menu";
+import { Spinner } from "./ui/Spinner";
 import { Segmented, Switch } from "./ui/Switch";
 import { LANGUAGES, language, setLanguage, t } from "../lib/i18n";
 
@@ -21,6 +36,7 @@ const sections: { id: SettingsSection; icon: () => JSX.Element }[] = [
   { id: "general", icon: () => <Settings2 /> },
   { id: "appearance", icon: () => <Palette /> },
   { id: "games", icon: () => <Gamepad2 /> },
+  { id: "storage", icon: () => <HardDrive /> },
   { id: "integrations", icon: () => <Blocks /> },
   { id: "updates", icon: () => <RefreshCw /> },
   { id: "about", icon: () => <Info /> },
@@ -108,7 +124,6 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
                   onChange={(v) => void saveSettings({ verifyBeforeLaunch: v })}
                 />
               </Group>
-              <SaveSettings />
               <Group title={t("settings.library")}>
                 <Switch
                   label={t("settings.autoImport.label")}
@@ -140,7 +155,13 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
               <Show when={store.hostOs && store.hostOs !== "windows"}>
                 <WineSetting />
               </Show>
+            </Match>
+
+            <Match when={section() === "storage"}>
+              <SettingsHeader title={t("settings.section.storage")} />
+              <SaveSettings />
               <Group title={t("settings.storage")}>
+                <StorageRows />
                 <Row label={t("settings.dataFolder")} description={store.dataDir}>
                   <Button icon={<FolderOpen />} onClick={() => void api.openDataDir()}>
                     {t("common.open")}
@@ -356,10 +377,6 @@ function Row(props: { label: string; description?: JSX.Element; children: JSX.El
 }
 
 function SaveSettings() {
-  const chooseCloud = async () => {
-    const picked = await open({ directory: true, title: t("settings.cloud.title") });
-    if (typeof picked === "string") void saveSettings({ cloudBackupDir: picked });
-  };
   return (
     <Group title={t("settings.saves")}>
       <Switch
@@ -368,22 +385,157 @@ function SaveSettings() {
         checked={store.settings.saveDatabase}
         onChange={(v) => void saveSettings({ saveDatabase: v })}
       />
-      <Row
-        label={t("settings.cloud.label")}
-        description={store.settings.cloudBackupDir || t("settings.cloud.description")}
-      >
-        <div class="input-row">
-          <Show when={store.settings.cloudBackupDir}>
-            <Button variant="ghost" onClick={() => void saveSettings({ cloudBackupDir: "" })}>
-              {t("settings.stop")}
-            </Button>
-          </Show>
-          <Button icon={<FolderOpen />} onClick={() => void chooseCloud()}>
-            {store.settings.cloudBackupDir ? t("settings.changePlain") : t("settings.choosePlain")}
-          </Button>
-        </div>
-      </Row>
+      <SaveSyncRow />
     </Group>
+  );
+}
+
+function SaveSyncRow() {
+  onMount(async () => {
+    if (!saveSync()) setSaveSync(await api.saveSyncStatus().catch(() => null));
+  });
+  const dir = () => store.settings.cloudBackupDir;
+  const choose = async () => {
+    const picked = await open({ directory: true, title: t("settings.cloud.title"), defaultPath: dir() || undefined });
+    if (typeof picked !== "string") return;
+    setSaveSync(null);
+    await saveSettings({ cloudBackupDir: picked });
+    void syncSaves(true);
+  };
+  const stop = () => {
+    setSaveSync(null);
+    void saveSettings({ cloudBackupDir: "" });
+  };
+  const status = () => {
+    if (syncing()) return t("sync.syncing");
+    const last = saveSync();
+    if (!last) return t("sync.notYet");
+    if (last.error) return backendText(last.error);
+    return t("sync.synced", { when: timeAgo(last.at) });
+  };
+  return (
+    <Row
+      label={t("settings.cloud.label")}
+      description={
+        <Show when={dir()} fallback={t("settings.cloud.description")}>
+          <span class="sync-path" title={dir()}>
+            {dir()}
+          </span>
+          <span class="sync-status" data-tone={!syncing() && saveSync()?.error ? "warn" : undefined}>
+            {status()}
+          </span>
+        </Show>
+      }
+    >
+      <div class="input-row">
+        <Show
+          when={dir()}
+          fallback={
+            <Button icon={<FolderOpen />} onClick={() => void choose()}>
+              {t("settings.choosePlain")}
+            </Button>
+          }
+        >
+          <IconButton
+            label={t("sync.now")}
+            class="sync-now"
+            data-spinning={syncing() || undefined}
+            disabled={syncing()}
+            onClick={() => void syncSaves(true)}
+          >
+            <RefreshCw />
+          </IconButton>
+          <Button variant="ghost" onClick={stop}>
+            {t("settings.stop")}
+          </Button>
+          <Button onClick={() => void choose()}>{t("settings.changePlain")}</Button>
+        </Show>
+      </div>
+    </Row>
+  );
+}
+
+function StorageRows() {
+  onMount(() => void refreshStorage());
+  const rows = createMemo(() =>
+    (storageOverview()?.games ?? [])
+      .flatMap((size) => {
+        const game = store.games.find((g) => g.id === size.gameId);
+        return game ? [{ size, game }] : [];
+      })
+      .sort((a, b) => b.size.bytes - a.size.bytes),
+  );
+  const gamesOn = (drive: Drive) =>
+    rows()
+      .filter((row) => row.size.drive === drive.mount)
+      .reduce((sum, row) => sum + row.size.bytes, 0);
+  return (
+    <Show
+      when={storageOverview()}
+      fallback={
+        <div class="setting-row storage-measuring">
+          <Spinner size={14} />
+          <span>{t("settings.storage.measuring")}</span>
+        </div>
+      }
+    >
+      {(overview) => (
+        <>
+          <For each={overview().drives}>{(drive) => <DriveRow drive={drive} games={gamesOn(drive)} />}</For>
+          <For each={rows()}>
+            {(row) => (
+              <div class="storage-game">
+                <GameIcon game={row.game} size={28} />
+                <div class="storage-game-copy">
+                  <span class="storage-game-name">{row.game.name}</span>
+                  <span class="storage-game-path" title={row.game.installDir}>
+                    {row.game.installDir}
+                  </span>
+                </div>
+                <span class="storage-game-size">{bytes(row.size.bytes)}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!!store.running[row.game.id] || !!store.tasks[row.game.id]}
+                  onClick={() => setDialog({ type: "move", id: row.game.id, fromSettings: true })}
+                >
+                  {t("settings.storage.move")}
+                </Button>
+              </div>
+            )}
+          </For>
+        </>
+      )}
+    </Show>
+  );
+}
+
+function DriveRow(props: { drive: Drive; games: number }) {
+  const total = () => Math.max(props.drive.total, 1);
+  const other = () => Math.max(0, props.drive.total - props.drive.free - props.games);
+  const share = (n: number) => `${Math.min(100, (n / total()) * 100)}%`;
+  return (
+    <div class="storage-drive">
+      <div class="storage-drive-head">
+        <HardDrive />
+        <span class="storage-drive-name">{props.drive.name}</span>
+        <span class="storage-drive-free">
+          {t("settings.storage.free", { free: bytes(props.drive.free), total: bytes(props.drive.total) })}
+        </span>
+      </div>
+      <div class="storage-bar" aria-hidden="true">
+        <span class="storage-bar-games" style={{ width: share(props.games) }} />
+        <span class="storage-bar-other" style={{ width: share(other()) }} />
+      </div>
+      <div class="storage-legend">
+        <span data-kind="games">
+          {t("settings.storage.games")} <b>{bytes(props.games)}</b>
+        </span>
+        <span data-kind="other">
+          {t("settings.storage.other")} <b>{bytes(other())}</b>
+        </span>
+      </div>
+    </div>
   );
 }
 
