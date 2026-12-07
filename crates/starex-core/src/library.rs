@@ -8,6 +8,7 @@ use crate::util::{now_secs, read_json, write_json_atomic};
 use crate::{Error, Result};
 
 const FORMAT: u32 = 1;
+const NOTES_LIMIT: usize = 4000;
 
 #[derive(Serialize, Deserialize)]
 struct LibraryFile {
@@ -87,6 +88,7 @@ impl Library {
             run_as_admin: false,
             pre_launch: String::new(),
             mods_enabled: false,
+            notes: String::new(),
         };
         self.games.push(game.clone());
         self.save()?;
@@ -171,6 +173,9 @@ impl Library {
             }
             if let Some(command) = patch.pre_launch {
                 game.pre_launch = command.trim().to_owned();
+            }
+            if let Some(notes) = patch.notes {
+                game.notes = notes.trim_end().chars().take(NOTES_LIMIT).collect();
             }
         })
     }
