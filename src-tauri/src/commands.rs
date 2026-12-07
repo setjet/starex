@@ -1174,6 +1174,7 @@ pub async fn move_game(app: AppHandle, id: String, parent: PathBuf) -> CmdResult
 
     let (emitter, gid) = (app.clone(), id.clone());
     let from = game.install_dir.clone();
+    let notes = state.paths.moving();
     let moved = tauri::async_runtime::spawn_blocking(move || {
         let plan = plan_move(&game, &parent)?;
         if !plan.same_drive
@@ -1198,8 +1199,10 @@ pub async fn move_game(app: AppHandle, id: String, parent: PathBuf) -> CmdResult
                 },
             );
         };
-        let copied = relocate::move_folder(&game.install_dir, &plan.target, &cancel, &progress).map_err(err)?;
-        Ok((plan.target, copied))
+        relocate::note_partial(&notes, &gid, &plan.target);
+        let moved = relocate::move_folder(&game.install_dir, &plan.target, &cancel, &progress);
+        relocate::clear_note(&notes, &gid);
+        Ok((plan.target, moved.map_err(err)?))
     })
     .await
     .map_err(err)
@@ -1223,6 +1226,8 @@ pub async fn move_game(app: AppHandle, id: String, parent: PathBuf) -> CmdResult
     let done = match result {
         Ok((updated, to, copied)) => {
             log::info!("moved {} to {}", updated.name, to.display());
+            let shortcut_game = updated.clone();
+            tauri::async_runtime::spawn_blocking(move || shortcuts::refresh(&shortcut_game));
             let leftover = if copied {
                 let _ = app.emit(
                     TASK_EVENT,
