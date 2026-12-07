@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.2](https://github.com/setjet/starex/compare/v0.5.0...v0.5.2) (2026-12-07)
+
+
+### Features
+
+* notes on each game ([17b10cd](https://github.com/setjet/starex/commit/17b10cddbe1f79421576017559a3a5e815f0000a))
+* sort games by size ([794db11](https://github.com/setjet/starex/commit/794db119c3799544cbafd9e2731e665b6f9ef2b0))
+* Storage shows how much space your games use ([dad55b6](https://github.com/setjet/starex/commit/dad55b6dcc93be80bb7bc02286bd63462104891a))
+
+
+### Bug fixes
+
+* Play no longer waits for save sync ([08f9265](https://github.com/setjet/starex/commit/08f92656a3103876379f6cb1b8dc733156b76f40))
+* shortcut icons update after a game moves ([1c83fa9](https://github.com/setjet/starex/commit/1c83fa9d2297ff40e683a881f74293a2f34a6667))
+* unfinished game moves are cleaned up on the next start ([6aa543e](https://github.com/setjet/starex/commit/6aa543e31a85eeec419c75d014c70ab01ba7388e))
+
+
+### Chores
+
+* styles for the notes panel ([4b6996a](https://github.com/setjet/starex/commit/4b6996ab6c49f7e5ea707e271dc8f75c87d3de8a))
+
 ## [0.5.0](https://github.com/setjet/starex/compare/v0.4.5...v0.5.0) (2026-12-02)
 
 
