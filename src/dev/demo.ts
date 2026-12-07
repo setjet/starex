@@ -36,6 +36,7 @@ function game(id: string, name: string, extra: Partial<Game>): Game {
     runAsAdmin: false,
     preLaunch: "",
     modsEnabled: false,
+    notes: "",
     ...extra,
   };
 }
