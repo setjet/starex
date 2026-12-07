@@ -53,23 +53,76 @@ pub fn create(game: &Game, place: Place) -> Result<PathBuf, String> {
     platform::create(game, place, &name, &starex_program()?)
 }
 
+pub fn refresh(game: &Game) {
+    let Ok(starex) = starex_program() else { return };
+    platform::refresh(game, &saves::folder_name(&game.name), &starex);
+}
+
 #[cfg(windows)]
 mod platform {
     use super::*;
     use std::path::Path;
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
+        STGM_READ,
     };
     use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use windows::core::{HSTRING, Interface};
 
-    pub fn create(game: &Game, place: Place, name: &str, starex: &Path) -> Result<PathBuf, String> {
-        let folder = match place {
+    fn folder(place: Place) -> Result<PathBuf, String> {
+        Ok(match place {
             Place::Desktop => dirs::desktop_dir().ok_or("Could not find your desktop folder.")?,
             Place::StartMenu => dirs::data_dir()
                 .ok_or("Could not find your Start menu folder.")?
                 .join(r"Microsoft\Windows\Start Menu\Programs\Starex Games"),
-        };
+        })
+    }
+
+    pub fn refresh(game: &Game, name: &str, starex: &Path) {
+        for place in [Place::Desktop, Place::StartMenu] {
+            let Ok(folder) = folder(place) else { continue };
+            let file = folder.join(format!("{name}.lnk"));
+            if !file.is_file() {
+                continue;
+            }
+            let (file_c, starex_c, game_c) = (file.clone(), starex.to_path_buf(), game.clone());
+            let result = std::thread::spawn(move || {
+                if points_to(&file_c, &game_c.id) {
+                    write_link(&file_c, &starex_c, &game_c)
+                } else {
+                    Ok(())
+                }
+            })
+            .join();
+            if let Ok(Err(e)) = result {
+                log::warn!("could not refresh the shortcut {}: {e}", file.display());
+            }
+        }
+    }
+
+    fn points_to(file: &Path, game_id: &str) -> bool {
+        // SAFETY: COM is initialised for this thread and released at the end; the path is a valid,
+        // null-terminated HSTRING that outlives the call, and the argument buffer is owned here.
+        unsafe {
+            let initialised = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let result = (|| -> windows::core::Result<String> {
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+                link.cast::<IPersistFile>()?
+                    .Load(&HSTRING::from(file.as_os_str()), STGM_READ)?;
+                let mut args = [0u16; 1024];
+                link.GetArguments(&mut args)?;
+                let end = args.iter().position(|&c| c == 0).unwrap_or(args.len());
+                Ok(String::from_utf16_lossy(&args[..end]))
+            })();
+            if initialised {
+                CoUninitialize();
+            }
+            result.is_ok_and(|args| args.trim() == format!("--play {game_id}"))
+        }
+    }
+
+    pub fn create(game: &Game, place: Place, name: &str, starex: &Path) -> Result<PathBuf, String> {
+        let folder = folder(place)?;
         std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
         let file = folder.join(format!("{name}.lnk"));
 
@@ -149,12 +202,16 @@ mod platform {
         let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755));
         Ok(file)
     }
+
+    pub fn refresh(_: &Game, _: &str, _: &Path) {}
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use super::*;
     use std::path::Path;
+
+    pub fn refresh(_: &Game, _: &str, _: &Path) {}
 
     pub fn create(_: &Game, _: Place, _: &str, _: &Path) -> Result<PathBuf, String> {
         Err("On macOS, use Copy launch link and open it from Spotlight, a browser or a Stream Deck.".into())
