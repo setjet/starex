@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on } from "solid-js";
 import { createStore, produce, reconcile } from "solid-js/store";
 import { api, errorText, events, fileUrl } from "./api";
 import { backendText } from "./backendText";
@@ -248,8 +248,10 @@ export const visibleGames = createMemo(() => {
   const q = query().trim().toLowerCase();
   const list = store.games.filter((g) => (showHidden() || !g.hidden) && (!q || g.name.toLowerCase().includes(q)));
   const sort = store.settings.librarySort;
+  const sizes = new Map(sort === "size" ? (storageOverview()?.games ?? []).map((s) => [s.gameId, s.bytes]) : []);
   return [...list].sort((a, b) => {
     if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+    if (sort === "size") return (sizes.get(b.id) ?? -1) - (sizes.get(a.id) ?? -1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     if (sort === "name") return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     if (sort === "playtime") return playtimeOf(b) - playtimeOf(a) || a.name.localeCompare(b.name);
     return (lastPlayedOf(b) ?? b.addedAt) - (lastPlayedOf(a) ?? a.addedAt);
@@ -547,6 +549,12 @@ export async function refreshStorage() {
     console.warn("storage not measured", e);
   }
 }
+
+createEffect(
+  on([() => store.settings.librarySort, () => store.games.length], ([sort]) => {
+    if (sort === "size") void refreshStorage();
+  }),
+);
 
 const [movingGame, setMovingGame] = createSignal<string | null>(null);
 
