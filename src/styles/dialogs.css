@@ -1669,6 +1669,14 @@ body[data-dialog-open] .content {
   font-size: var(--sx-text-sm);
 }
 
+.storage-total {
+  flex: 0 0 auto;
+  color: var(--sx-text-primary);
+  font-size: var(--sx-text-lg);
+  font-weight: var(--sx-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
 .storage-drive {
   display: grid;
   gap: var(--sx-space-2);
