@@ -22,7 +22,7 @@ import { IconButton } from "./ui/Button";
 import { Menu } from "./ui/Menu";
 import { t } from "../lib/i18n";
 
-const SORTS: LibrarySort[] = ["recent", "name", "playtime"];
+const SORTS: LibrarySort[] = ["recent", "name", "playtime", "size"];
 const sortLabel = (sort: LibrarySort) => t(`sidebar.sort.${sort}` as const);
 
 const NAME_LIMIT = 22;
