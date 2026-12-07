@@ -104,7 +104,10 @@ fn start(app: &AppHandle, id: &str, test: bool) -> Result<u64, String> {
         let backups = state.paths.save_backups(id);
         if saves::list(&backups).is_empty() {
             match saves::backup(dir, &backups, BackupReason::BeforeLaunch) {
-                Ok(_) => crate::savedb::sync_game(app, &game),
+                Ok(_) => {
+                    let (app, game) = (app.clone(), game.clone());
+                    std::thread::spawn(move || crate::savedb::sync_game(&app, &game));
+                }
                 Err(e) => log::warn!("could not back up saves before launch: {e}"),
             }
         }
