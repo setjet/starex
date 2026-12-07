@@ -77,6 +77,13 @@ fn main() {
             };
             app.asset_protocol_scope().allow_directory(&state.paths.artwork, true)?;
             *state.launch_request() = shortcuts::requested_game(std::env::args());
+            let notes = state.paths.moving();
+            std::thread::spawn(move || {
+                let cleaned = starex_core::relocate::clean_partials(&notes);
+                if cleaned > 0 {
+                    log::info!("removed {cleaned} unfinished game moves");
+                }
+            });
             app.manage(state);
             policy::start(app.handle());
             artwork::trim_stored_logos_once(app.handle().clone());
