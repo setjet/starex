@@ -97,6 +97,40 @@ pub fn move_folder(from: &Path, to: &Path, cancel: &AtomicBool, progress: &dyn F
     Ok(true)
 }
 
+pub fn note_partial(notes: &Path, game_id: &str, to: &Path) {
+    let _ = fs::create_dir_all(notes);
+    let _ = fs::write(notes.join(game_id), partial_path(to).to_string_lossy().as_bytes());
+}
+
+pub fn clear_note(notes: &Path, game_id: &str) {
+    let _ = fs::remove_file(notes.join(game_id));
+}
+
+pub fn clean_partials(notes: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(notes) else { return 0 };
+    let mut cleaned = 0;
+    for entry in entries.flatten() {
+        let note = entry.path();
+        if let Ok(text) = fs::read_to_string(&note) {
+            let partial = PathBuf::from(text.trim());
+            let ours = partial
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with(PARTIAL_SUFFIX));
+            if ours && partial.is_dir() {
+                match fs::remove_dir_all(&partial) {
+                    Ok(()) => cleaned += 1,
+                    Err(e) => {
+                        log::warn!("could not remove the unfinished move {}: {e}", partial.display());
+                        continue;
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_file(&note);
+    }
+    cleaned
+}
+
 pub fn remove_old(from: &Path) -> bool {
     match fs::remove_dir_all(from) {
         Ok(()) => true,
@@ -300,6 +334,26 @@ mod tests {
         assert!(to.join("game.exe").is_file() && !from.exists());
         fs::create_dir_all(&from).unwrap();
         assert!(check(&from, &to).unwrap_err().to_string().contains("already there"));
+    }
+
+    #[test]
+    fn cleans_up_unfinished_moves_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().join("moving");
+        let to = dir.path().join("Library/Game");
+        let partial = partial_path(&to);
+        fs::create_dir_all(partial.join("bin")).unwrap();
+        fs::write(partial.join("bin/game.exe"), b"MZ").unwrap();
+        note_partial(&notes, "g", &to);
+        let keep = dir.path().join("Keep");
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(notes.join("bad"), keep.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(clean_partials(&notes), 1);
+        assert!(!partial.exists() && keep.is_dir());
+        assert_eq!(fs::read_dir(&notes).unwrap().count(), 0);
+        note_partial(&notes, "h", &to);
+        clear_note(&notes, "h");
+        assert_eq!(clean_partials(&notes), 0);
     }
 
     #[test]
