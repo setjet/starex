@@ -879,6 +879,49 @@
   }
 }
 
+.panel.notes {
+  grid-column: 1 / -1;
+  gap: var(--sx-space-3);
+}
+
+.notes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sx-space-3);
+}
+
+.notes-status {
+  color: var(--sx-text-muted);
+  font-size: var(--sx-text-xs);
+  opacity: 0;
+  transition: opacity var(--sx-duration-slow) var(--sx-ease-out);
+}
+
+.notes-status[data-shown] {
+  opacity: 1;
+}
+
+.notes-input {
+  display: block;
+  width: 100%;
+  min-height: 22px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  resize: none;
+  background: transparent;
+  color: var(--sx-text-primary);
+  font-size: var(--sx-text-md);
+  line-height: 22px;
+  outline: none;
+}
+
+.notes-input::placeholder {
+  color: var(--sx-text-placeholder);
+}
+
 .panel.activity {
   grid-column: 1 / -1;
 }
