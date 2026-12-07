@@ -52,6 +52,7 @@ pub enum LibrarySort {
     Recent,
     Name,
     Playtime,
+    Size,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
