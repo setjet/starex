@@ -4,7 +4,7 @@ export type CheckStatus = "info" | "pass" | "warn" | "fail";
 export type VerifyMode = "quick" | "full";
 export type ArtworkKind = "banner" | "cover" | "logo" | "icon";
 export type LaunchBehavior = "keepOpen" | "minimize" | "hide";
-export type LibrarySort = "recent" | "name" | "playtime";
+export type LibrarySort = "recent" | "name" | "playtime" | "size";
 export type Backdrop = "none" | "aurora" | "game" | "custom";
 export type Accent = "blue" | "violet" | "pink" | "green" | "orange" | "white";
 export type Theme = "system" | "dark" | "light";
@@ -61,6 +61,7 @@ export interface Game {
   runAsAdmin: boolean;
   preLaunch: string;
   modsEnabled: boolean;
+  notes: string;
 }
 
 export type Store = "steam" | "epic" | "gog" | "xbox";
@@ -221,6 +222,7 @@ export interface GamePatch {
   showOnDiscord?: boolean;
   runAsAdmin?: boolean;
   preLaunch?: string;
+  notes?: string;
 }
 
 export interface Settings {
