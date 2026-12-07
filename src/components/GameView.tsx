@@ -39,6 +39,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { FadeImage } from "./GameArt";
 import { LocalStatus } from "./LocalStatus";
 import { ModsPanel } from "./ModsPanel";
+import { NotesPanel } from "./NotesPanel";
 import { SavesPanel } from "./SavesPanel";
 import { SteamPanels } from "./SteamPanels";
 import { ProgressiveBlur } from "./ui/ProgressiveBlur";
@@ -59,6 +60,7 @@ export function GameView(props: { game: Game }) {
       <div class="game-body">
         <StatsPanel game={game()} />
         <ActivityPanel game={game()} />
+        <NotesPanel game={game()} />
         <Show when={isStoreGame(game()) && game().modsEnabled}>
           <ModsPanel game={game()} />
         </Show>
