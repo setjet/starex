@@ -61,6 +61,8 @@ pub struct Game {
     pub pre_launch: String,
     #[serde(default)]
     pub mods_enabled: bool,
+    #[serde(default)]
+    pub notes: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -235,6 +237,7 @@ pub struct GamePatch {
     pub show_on_discord: Option<bool>,
     pub run_as_admin: Option<bool>,
     pub pre_launch: Option<String>,
+    pub notes: Option<String>,
 }
 
 mod double_option {
