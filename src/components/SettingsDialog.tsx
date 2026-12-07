@@ -30,7 +30,7 @@ import { Dialog } from "./ui/Dialog";
 import { Menu } from "./ui/Menu";
 import { Spinner } from "./ui/Spinner";
 import { Segmented, Switch } from "./ui/Switch";
-import { LANGUAGES, language, setLanguage, t } from "../lib/i18n";
+import { LANGUAGES, language, setLanguage, t, tn } from "../lib/i18n";
 
 const sections: { id: SettingsSection; icon: () => JSX.Element }[] = [
   { id: "general", icon: () => <Settings2 /> },
@@ -140,6 +140,7 @@ export function SettingsDialog(props: { section?: SettingsSection }) {
                       { value: "recent", label: t("settings.sort.recent") },
                       { value: "name", label: t("settings.sort.name") },
                       { value: "playtime", label: t("settings.sort.playtime") },
+                      { value: "size", label: t("settings.sort.size") },
                     ]}
                   />
                 </Row>
@@ -469,6 +470,7 @@ function StorageRows() {
     rows()
       .filter((row) => row.size.drive === drive.mount)
       .reduce((sum, row) => sum + row.size.bytes, 0);
+  const total = () => rows().reduce((sum, row) => sum + row.size.bytes, 0);
   return (
     <Show
       when={storageOverview()}
@@ -481,6 +483,11 @@ function StorageRows() {
     >
       {(overview) => (
         <>
+          <Show when={rows().length > 0}>
+            <Row label={t("settings.storage.total")} description={tn("count.game", rows().length)}>
+              <span class="storage-total">{bytes(total())}</span>
+            </Row>
+          </Show>
           <For each={overview().drives}>{(drive) => <DriveRow drive={drive} games={gamesOn(drive)} />}</For>
           <For each={rows()}>
             {(row) => (
