@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use starex_core::model::Game;
@@ -10,6 +10,8 @@ use tauri::{AppHandle, Manager};
 use crate::state::AppState;
 
 const MAX_AGE_SECS: u64 = 7 * 24 * 60 * 60;
+
+static SYNCING: Mutex<()> = Mutex::new(());
 
 pub async fn get(app: &AppHandle) -> Option<Arc<SaveDb>> {
     let state = app.state::<AppState>();
@@ -129,6 +131,7 @@ fn shares_name(games: &[Game], game: &Game) -> bool {
 
 pub fn sync_game(app: &AppHandle, game: &Game) {
     let Some(cloud) = cloud_folder(app) else { return };
+    let _turn = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
     if !cloud.is_dir() {
         log::warn!("the save sync folder is missing: {}", cloud.display());
         return;
@@ -155,6 +158,7 @@ pub fn sync_game(app: &AppHandle, game: &Game) {
 
 pub fn sync_all(app: &AppHandle) -> Option<SyncStatus> {
     let cloud = cloud_folder(app)?;
+    let _turn = SYNCING.lock().unwrap_or_else(|e| e.into_inner());
     let state = app.state::<AppState>();
     let mut status = SyncStatus {
         at: starex_core::now_secs(),
