@@ -550,6 +550,7 @@ mod tests {
             run_as_admin: false,
             pre_launch: String::new(),
             mods_enabled: false,
+            notes: String::new(),
         }
     }
 
