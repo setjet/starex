@@ -56,6 +56,10 @@ impl Paths {
     pub fn mods(&self, game_id: &str) -> PathBuf {
         self.root.join("mods").join(game_id)
     }
+
+    pub fn moving(&self) -> PathBuf {
+        self.root.join("moving")
+    }
 }
 
 pub fn save_roots() -> Vec<PathBuf> {
